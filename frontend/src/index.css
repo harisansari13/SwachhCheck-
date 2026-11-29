@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  --color-swachh-bg: #F7F9F4;
+  --color-swachh-surface: #FFFFFF;
+  --color-swachh-primary: #1B5E20;
+  --color-swachh-accent: #2E7D32;
+  --color-swachh-soft: #E8F5E9;
+}

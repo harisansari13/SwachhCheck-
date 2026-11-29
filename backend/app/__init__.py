@@ -1,0 +1,1 @@
+"""SwachhCheck backend application package."""
