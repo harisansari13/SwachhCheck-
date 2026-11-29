@@ -3,7 +3,16 @@
 @theme {
   --color-swachh-bg: #F7F9F4;
   --color-swachh-surface: #FFFFFF;
-  --color-swachh-primary: #1B5E20;
-  --color-swachh-accent: #2E7D32;
-  --color-swachh-soft: #E8F5E9;
+  --color-swachh-primary: #15803D;
+  --color-swachh-primary-hover: #166534;
+  --color-swachh-accent: #DCFCE7;
+  --color-swachh-heading: #143322;
+  --color-swachh-body: #475569;
+  --color-swachh-border: #E2E8F0;
+  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
 }

@@ -1,54 +1,132 @@
-"""OpenCV CLAHE preprocessing and YOLOv8 waste detection service."""
+"""
+YOLO-based waste / civic-damage detection service.
+"""
+from __future__ import annotations
 
 import os
+import time
 from functools import lru_cache
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import cv2
 import numpy as np
-from ultralytics import YOLO
+from dotenv import load_dotenv
 
-WEIGHTS_PATH = os.getenv("YOLO_WEIGHTS_PATH", "weights/best.pt")
+load_dotenv()
+
+MODEL_PATH: str = os.getenv("MODEL_PATH", "weights/best.pt")
 
 
 @lru_cache(maxsize=1)
-def _load_model() -> YOLO | None:
-    """Load YOLOv8 weights once if present on disk."""
-    if not os.path.exists(WEIGHTS_PATH):
+def _load_model():
+    """Load and cache the YOLO model. Returns None if loading fails."""
+    try:
+        from ultralytics import YOLO
+
+        model = YOLO(MODEL_PATH)
+        return model
+    except Exception as exc:  # noqa: BLE001
+        print(f"[yolo_service] Failed to load model from {MODEL_PATH}: {exc}")
         return None
-    return YOLO(WEIGHTS_PATH)
 
 
 def apply_clahe(image_bgr: np.ndarray) -> np.ndarray:
-    """Enhance local contrast on the luminance channel using OpenCV CLAHE."""
+    """Apply CLAHE on the L channel of the LAB colour space."""
     lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
     l_channel, a_channel, b_channel = cv2.split(lab)
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    enhanced_l = clahe.apply(l_channel)
-    merged = cv2.merge((enhanced_l, a_channel, b_channel))
+    l_enhanced = clahe.apply(l_channel)
+    merged = cv2.merge([l_enhanced, a_channel, b_channel])
     return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
 
 
-def detect_waste(image_bytes: bytes, conf_threshold: float = 0.25) -> Dict[str, Any]:
-    """Decode image bytes, apply CLAHE, and run YOLOv8 inference."""
-    np_buffer = np.frombuffer(image_bytes, dtype=np.uint8)
-    image_bgr = cv2.imdecode(np_buffer, cv2.IMREAD_COLOR)
-    if image_bgr is None:
-        return {"detected": False, "label": None, "confidence": None}
-
-    enhanced = apply_clahe(image_bgr)
+def detect_waste(
+    image_bytes: bytes,
+    conf_threshold: float = 0.25,
+) -> Dict[str, Any]:
+    """Run YOLO inference on raw image bytes and return detection results."""
     model = _load_model()
     if model is None:
-        return {"detected": False, "label": "model_not_loaded", "confidence": 0.0}
+        return {
+            "detected": False,
+            "category": None,
+            "confidence": None,
+            "severity": None,
+            "inference_time_ms": 0.0,
+            "bounding_boxes": [],
+        }
 
-    results = model.predict(enhanced, conf=conf_threshold, verbose=False)
-    if not results or len(results[0].boxes) == 0:
-        return {"detected": False, "label": None, "confidence": 0.0}
+    # Decode image bytes → BGR numpy array
+    np_arr = np.frombuffer(image_bytes, np.uint8)
+    image_bgr = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+    if image_bgr is None:
+        return {
+            "detected": False,
+            "category": None,
+            "confidence": None,
+            "severity": None,
+            "inference_time_ms": 0.0,
+            "bounding_boxes": [],
+        }
 
-    top_box = max(results[0].boxes, key=lambda box: float(box.conf[0]))
-    class_id = int(top_box.cls[0])
+    # Pre-process
+    enhanced = apply_clahe(image_bgr)
+
+    # Inference
+    t_start = time.perf_counter()
+    results = model.predict(enhanced, imgsz=640, conf=conf_threshold, verbose=False)
+    t_end = time.perf_counter()
+    inference_ms = round((t_end - t_start) * 1000, 1)
+
+    # Parse results
+    boxes = results[0].boxes
+    if boxes is None or len(boxes) == 0:
+        return {
+            "detected": False,
+            "category": None,
+            "confidence": None,
+            "severity": None,
+            "inference_time_ms": inference_ms,
+            "bounding_boxes": [],
+        }
+
+    h, w = enhanced.shape[:2]
+    bounding_boxes = []
+    best_conf: float = 0.0
+    best_category: Optional[str] = None
+
+    for box in boxes:
+        conf_val = float(box.conf[0])
+        cls_id = int(box.cls[0])
+        label = model.names.get(cls_id, f"class_{cls_id}")
+        x1, y1, x2, y2 = box.xyxy[0].tolist()
+        bounding_boxes.append(
+            {
+                "x1": round(x1 / w, 4),
+                "y1": round(y1 / h, 4),
+                "x2": round(x2 / w, 4),
+                "y2": round(y2 / h, 4),
+                "label": label,
+                "conf": round(conf_val, 4),
+            }
+        )
+        if conf_val > best_conf:
+            best_conf = conf_val
+            best_category = label
+
+    # Determine severity based on highest confidence
+    if best_conf < 0.5:
+        severity = "Low"
+    elif best_conf < 0.75:
+        severity = "Medium"
+    else:
+        severity = "High"
+
     return {
         "detected": True,
-        "label": results[0].names.get(class_id, str(class_id)),
-        "confidence": round(float(top_box.conf[0]), 4),
+        "category": best_category,
+        "confidence": round(best_conf, 4),
+        "severity": severity,
+        "inference_time_ms": inference_ms,
+        "bounding_boxes": bounding_boxes,
     }

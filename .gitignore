@@ -12,7 +12,11 @@ env/
 !.env.example
 
 # Model weights (keep directory, ignore heavy binaries)
+backend/weights/*.pt
 backend/weights/*.onnx
+
+# Local uploads fallback
+backend/uploads/
 
 # Node / Frontend
 node_modules/

@@ -1,52 +1,83 @@
-"""Pydantic request and response schemas."""
+"""
+Pydantic v2 request / response schemas.
+"""
+from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, List, Optional
+
 from pydantic import BaseModel, Field
 
 
-class ComplaintCreate(BaseModel):
-    """Payload for creating a waste complaint."""
+# ── Request schemas ───────────────────────────────────────────────────────────
 
-    title: str = Field(..., min_length=3, max_length=150)
-    description: Optional[str] = None
-    latitude: float = Field(..., ge=-90.0, le=90.0)
-    longitude: float = Field(..., ge=-180.0, le=180.0)
+class ComplaintCreate(BaseModel):
+    reporter_name: str
+    reporter_phone: Optional[str] = None
+    latitude: float
+    longitude: float
+    address: Optional[str] = None
+    ward: Optional[str] = None
+    category: Optional[str] = None  # AI fills it if absent
+    landmark_notes: Optional[str] = None
 
 
 class ComplaintStatusUpdate(BaseModel):
-    """Payload for updating a complaint's resolution status."""
-
-    status: str = Field(..., pattern="^(pending|in_progress|resolved|rejected)$")
-
-
-class ComplaintResponse(BaseModel):
-    """Serialized complaint returned by the API."""
-
-    id: int
-    title: str
-    description: Optional[str] = None
-    latitude: float
-    longitude: float
-    image_url: Optional[str] = None
-    detected_class: Optional[str] = None
-    confidence: Optional[float] = None
-    status: str
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
+    status: str = Field(..., pattern=r"^(Pending|In Progress|Resolved|Rejected)$")
 
 
 class AdminLoginRequest(BaseModel):
-    """Admin login credentials."""
-
     username: str
     password: str
 
 
-class TokenResponse(BaseModel):
-    """JWT access token response."""
+# ── Response schemas ──────────────────────────────────────────────────────────
 
+class ComplaintResponse(BaseModel):
+    id: int
+    tracking_id: str
+    reporter_name: str
+    reporter_phone: Optional[str] = None
+    category: str
+    confidence: Optional[float] = None
+    severity: Optional[str] = None
+    bounding_boxes: Optional[Any] = None
+    latitude: float
+    longitude: float
+    address: Optional[str] = None
+    ward: Optional[str] = None
+    image_url: Optional[str] = None
+    after_image_url: Optional[str] = None
+    status: str
+    report_count: int
+    civic_points: int
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class TrackingResponse(ComplaintResponse):
+    """Alias kept for the tracking endpoint — identical shape."""
+    pass
+
+
+class AIAnalyzeResponse(BaseModel):
+    detected: bool
+    category: Optional[str] = None
+    confidence: Optional[float] = None
+    severity: Optional[str] = None
+    inference_time_ms: Optional[float] = None
+    bounding_boxes: Optional[List[Any]] = None
+
+
+class StatsResponse(BaseModel):
+    total_issues: int
+    resolved: int
+    active_wards: int
+    pending: int
+
+
+class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
