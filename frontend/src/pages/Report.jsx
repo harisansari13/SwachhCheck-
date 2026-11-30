@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { analyzeImage, submitComplaint } from "../services/api";
 import ConfirmationModal from "../components/ConfirmationModal";
+import BoundingBoxOverlay from "../components/BoundingBoxOverlay";
+import { PinDropperMap } from "../components/CivicMap";
 
 const CATEGORIES = [
   "Pothole",
@@ -23,9 +25,9 @@ const CATEGORIES = [
 ];
 
 const SAMPLE_LABELS = [
-  { label: "Sample: Pothole", color: "#92400E", bg: "#FEF3C7" },
-  { label: "Sample: Garbage", color: "#166534", bg: "#DCFCE7" },
-  { label: "Sample: Road Crack", color: "#1E40AF", bg: "#DBEAFE" },
+  { label: "Sample: Pothole", color: "#92400E" },
+  { label: "Sample: Garbage", color: "#166534" },
+  { label: "Sample: Road Crack", color: "#1E40AF" },
 ];
 
 const severityColors = {
@@ -44,14 +46,13 @@ export default function Report() {
   const [aiError, setAiError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef();
-  const imgRef = useRef();
 
   /* ───── state: form ───── */
   const [form, setForm] = useState({
     reporter_name: "",
     reporter_phone: "",
-    latitude: "",
-    longitude: "",
+    latitude: "28.613900",
+    longitude: "77.209000",
     address: "",
     ward: "",
     category: "",
@@ -63,21 +64,46 @@ export default function Report() {
   /* ───── state: modal ───── */
   const [modal, setModal] = useState({ open: false, trackingId: "", civicPoints: 0 });
 
+  /* ───── Reverse geocode helper ───── */
+  const reverseGeocode = useCallback(async (lat, lng) => {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+          lat
+        )}&lon=${encodeURIComponent(lng)}`
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.display_name) {
+        setForm((p) => (p.address ? p : { ...p, address: data.display_name }));
+      }
+    } catch {
+      // Non-blocking reverse geocode
+    }
+  }, []);
+
   /* ───── GPS auto-fill ───── */
-  useEffect(() => {
+  const requestGPS = useCallback(() => {
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
           setForm((p) => ({
             ...p,
-            latitude: pos.coords.latitude.toFixed(6),
-            longitude: pos.coords.longitude.toFixed(6),
+            latitude: lat,
+            longitude: lng,
           }));
+          reverseGeocode(lat, lng);
         },
         () => {}
       );
     }
-  }, []);
+  }, [reverseGeocode]);
+
+  useEffect(() => {
+    requestGPS();
+  }, [requestGPS]);
 
   /* ───── pick / compress / analyze ───── */
   const processFile = useCallback(async (file) => {
@@ -117,7 +143,6 @@ export default function Report() {
 
   /* ───── sample buttons ───── */
   const handleSample = async (label) => {
-    // Create a coloured placeholder blob as a "sample" image
     const canvas = document.createElement("canvas");
     canvas.width = 640;
     canvas.height = 480;
@@ -142,6 +167,10 @@ export default function Report() {
   const updateField = (field) => (e) =>
     setForm((p) => ({ ...p, [field]: e.target.value }));
 
+  const handlePinCoords = (newLat, newLng) => {
+    setForm((p) => ({ ...p, latitude: newLat, longitude: newLng }));
+  };
+
   /* ───── submit ───── */
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -160,7 +189,7 @@ export default function Report() {
       setModal({
         open: true,
         trackingId: res.tracking_id || res.trackingId || "SWC-0000",
-        civicPoints: res.civic_points ?? res.civicPoints ?? 10,
+        civicPoints: res.civic_points ?? res.civicPoints ?? 50,
       });
     } catch (err) {
       setSubmitError(err.message || "Submission failed");
@@ -182,8 +211,7 @@ export default function Report() {
             Report a Civic Issue
           </h1>
           <p className="mt-2 text-swachh-body">
-            Upload an image — our AI will detect and classify the problem
-            instantly.
+            Upload an image — our AI will detect damage and you can drop the exact pin on the map.
           </p>
         </div>
 
@@ -210,7 +238,7 @@ export default function Report() {
                 }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}
-                className={`relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-10 cursor-pointer transition-colors ${
+                className={`relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 sm:p-8 cursor-pointer transition-colors ${
                   dragOver
                     ? "border-swachh-primary bg-swachh-accent/40"
                     : "border-swachh-border hover:border-swachh-primary/50 hover:bg-swachh-accent/20"
@@ -218,33 +246,14 @@ export default function Report() {
               >
                 {preview ? (
                   <div className="relative w-full">
-                    <img
-                      ref={imgRef}
+                    <BoundingBoxOverlay
                       src={preview}
-                      alt="Preview"
-                      className="w-full rounded-lg object-contain max-h-72"
+                      alt="Uploaded civic issue preview"
+                      boundingBoxes={aiResult?.bounding_boxes || []}
+                      className="max-h-72"
                     />
-                    {/* Bounding boxes */}
-                    {aiResult?.bounding_boxes?.map((box, i) => {
-                      const imgEl = imgRef.current;
-                      if (!imgEl) return null;
-                      const scaleX = imgEl.clientWidth / (imgEl.naturalWidth || 1);
-                      const scaleY = imgEl.clientHeight / (imgEl.naturalHeight || 1);
-                      return (
-                        <div
-                          key={i}
-                          className="absolute border-2 border-swachh-primary rounded pointer-events-none"
-                          style={{
-                            left: `${(box.x1 || box[0] || 0) * scaleX}px`,
-                            top: `${(box.y1 || box[1] || 0) * scaleY}px`,
-                            width: `${((box.x2 || box[2] || 0) - (box.x1 || box[0] || 0)) * scaleX}px`,
-                            height: `${((box.y2 || box[3] || 0) - (box.y1 || box[1] || 0)) * scaleY}px`,
-                          }}
-                        />
-                      );
-                    })}
                     {analyzing && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-white/60 rounded-lg">
+                      <div className="absolute inset-0 flex items-center justify-center bg-white/70 rounded-xl">
                         <Loader2 className="h-8 w-8 text-swachh-primary animate-spin" />
                       </div>
                     )}
@@ -252,12 +261,12 @@ export default function Report() {
                 ) : (
                   <>
                     <Upload className="h-10 w-10 text-swachh-primary/60" />
-                    <p className="text-sm text-swachh-body font-medium">
-                      Drag & drop an image, or{" "}
-                      <span className="text-swachh-primary underline">browse</span>
+                    <p className="text-sm text-swachh-body font-medium text-center">
+                      Drag &amp; drop an image, or{" "}
+                      <span className="text-swachh-primary underline">browse / camera</span>
                     </p>
                     <p className="text-xs text-swachh-body/60">
-                      JPG, PNG up to 10 MB
+                      JPG, PNG up to 10 MB (auto-compressed)
                     </p>
                   </>
                 )}
@@ -278,7 +287,7 @@ export default function Report() {
                     key={s.label}
                     type="button"
                     onClick={() => handleSample(s.label)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-swachh-border px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-swachh-accent"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-swachh-border px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-swachh-accent cursor-pointer"
                     style={{ color: s.color }}
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
@@ -296,7 +305,6 @@ export default function Report() {
                 >
                   {aiResult.detected ? (
                     <>
-                      {/* Category tag */}
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center rounded-full bg-swachh-accent text-swachh-primary px-3 py-1 text-xs font-semibold uppercase tracking-wide">
                           {aiResult.category}
@@ -308,7 +316,6 @@ export default function Report() {
                         </span>
                       </div>
 
-                      {/* Confidence bar */}
                       <div>
                         <div className="flex justify-between text-xs font-medium text-swachh-body mb-1">
                           <span>Confidence</span>
@@ -324,7 +331,6 @@ export default function Report() {
                         </div>
                       </div>
 
-                      {/* Inference time */}
                       <p className="text-xs text-swachh-body">
                         Inference time:{" "}
                         <span className="font-semibold text-swachh-heading">
@@ -335,7 +341,7 @@ export default function Report() {
                   ) : (
                     <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 rounded-xl px-4 py-3">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
-                      No civic damage detected in this image.
+                      No civic damage detected automatically — you can still select a category manually.
                     </div>
                   )}
                 </motion.div>
@@ -349,7 +355,7 @@ export default function Report() {
               )}
             </motion.div>
 
-            {/* ═══════ RIGHT: Incident Details ═══════ */}
+            {/* ═══════ RIGHT: Geotagging & Incident Details ═══════ */}
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -358,10 +364,18 @@ export default function Report() {
             >
               <h2 className="text-lg font-display font-bold text-swachh-heading mb-5 flex items-center gap-2">
                 <Camera className="h-5 w-5 text-swachh-primary" />
-                Incident Details
+                Geotagging &amp; Incident Details
               </h2>
 
               <div className="space-y-5">
+                {/* Interactive Pin Dropper Map */}
+                <PinDropperMap
+                  latitude={form.latitude}
+                  longitude={form.longitude}
+                  onChangeCoords={handlePinCoords}
+                  onRecenterGPS={requestGPS}
+                />
+
                 {/* Lat / Lng */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -372,6 +386,7 @@ export default function Report() {
                       type="text"
                       value={form.latitude}
                       onChange={updateField("latitude")}
+                      required
                       placeholder="Auto-detected"
                       className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
                     />
@@ -384,6 +399,7 @@ export default function Report() {
                       type="text"
                       value={form.longitude}
                       onChange={updateField("longitude")}
+                      required
                       placeholder="Auto-detected"
                       className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
                     />
@@ -404,66 +420,68 @@ export default function Report() {
                   />
                 </div>
 
-                {/* Ward */}
-                <div>
-                  <label className="block text-xs font-semibold text-swachh-body mb-1">
-                    Ward
-                  </label>
-                  <input
-                    type="text"
-                    value={form.ward}
-                    onChange={updateField("ward")}
-                    placeholder="Ward name or number"
-                    className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
-                  />
+                {/* Ward & Category */}
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-swachh-body mb-1">
+                      Municipal Ward
+                    </label>
+                    <input
+                      type="text"
+                      value={form.ward}
+                      onChange={updateField("ward")}
+                      placeholder="e.g., Ward 14"
+                      className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-swachh-body mb-1">
+                      Category
+                    </label>
+                    <select
+                      value={form.category}
+                      onChange={updateField("category")}
+                      className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
+                    >
+                      <option value="">Select category</option>
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
-                {/* Category */}
-                <div>
-                  <label className="block text-xs font-semibold text-swachh-body mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={form.category}
-                    onChange={updateField("category")}
-                    className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
-                  >
-                    <option value="">Select category</option>
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {/* Reporter Name & Phone */}
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-swachh-body mb-1">
+                      Reporter Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.reporter_name}
+                      onChange={updateField("reporter_name")}
+                      required
+                      placeholder="Your full name"
+                      className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
+                    />
+                  </div>
 
-                {/* Reporter Name */}
-                <div>
-                  <label className="block text-xs font-semibold text-swachh-body mb-1">
-                    Reporter Name <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={form.reporter_name}
-                    onChange={updateField("reporter_name")}
-                    required
-                    placeholder="Your full name"
-                    className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
-                  />
-                </div>
-
-                {/* Reporter Phone */}
-                <div>
-                  <label className="block text-xs font-semibold text-swachh-body mb-1">
-                    Reporter Phone
-                  </label>
-                  <input
-                    type="tel"
-                    value={form.reporter_phone}
-                    onChange={updateField("reporter_phone")}
-                    placeholder="Optional"
-                    className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-swachh-body mb-1">
+                      Reporter Phone
+                    </label>
+                    <input
+                      type="tel"
+                      value={form.reporter_phone}
+                      onChange={updateField("reporter_phone")}
+                      placeholder="Optional"
+                      className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
+                    />
+                  </div>
                 </div>
 
                 {/* Landmark Notes */}
@@ -475,7 +493,7 @@ export default function Report() {
                     value={form.landmark_notes}
                     onChange={updateField("landmark_notes")}
                     placeholder="Any nearby landmarks or additional notes"
-                    rows={3}
+                    rows={2}
                     className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading placeholder:text-swachh-body/40 focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all resize-none"
                   />
                 </div>
@@ -492,7 +510,7 @@ export default function Report() {
                 <button
                   type="submit"
                   disabled={!imageFile || submitting}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-swachh-primary text-white font-semibold py-3.5 text-sm shadow-lg shadow-swachh-primary/20 hover:bg-swachh-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-swachh-primary text-white font-semibold py-3.5 text-sm shadow-lg shadow-swachh-primary/20 hover:bg-swachh-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   {submitting ? (
                     <>

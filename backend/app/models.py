@@ -3,7 +3,7 @@ SQLAlchemy ORM models.
 """
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Float, Integer, String
+from sqlalchemy import Column, DateTime, Float, Integer, String, Text
 from sqlalchemy.types import JSON
 
 from app.database import Base
@@ -32,6 +32,8 @@ class Complaint(Base):
     ward = Column(String(50), nullable=True)
     image_url = Column(String(500), nullable=True)
     after_image_url = Column(String(500), nullable=True)
+    landmark_notes = Column(Text, nullable=True)
+    admin_notes = Column(Text, nullable=True)
     status = Column(String(20), default="Pending", nullable=False)
     report_count = Column(Integer, default=1)
     civic_points = Column(Integer, default=50)

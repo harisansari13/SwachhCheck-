@@ -48,6 +48,8 @@ class ComplaintResponse(BaseModel):
     ward: Optional[str] = None
     image_url: Optional[str] = None
     after_image_url: Optional[str] = None
+    landmark_notes: Optional[str] = None
+    admin_notes: Optional[str] = None
     status: str
     report_count: int
     civic_points: int
@@ -76,6 +78,28 @@ class StatsResponse(BaseModel):
     resolved: int
     active_wards: int
     pending: int
+
+
+class CategoryCount(BaseModel):
+    category: str
+    count: int
+
+
+class WardCount(BaseModel):
+    ward: str
+    count: int
+
+
+class AnalyticsSummaryResponse(BaseModel):
+    total_complaints: int
+    pending: int
+    in_progress: int
+    resolved: int
+    rejected: int
+    resolved_rate: float
+    high_severity: int
+    category_breakdown: List[CategoryCount]
+    ward_distribution: List[WardCount]
 
 
 class TokenResponse(BaseModel):

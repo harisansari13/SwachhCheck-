@@ -4,6 +4,7 @@ import Footer from "./components/Footer";
 import Landing from "./pages/Landing";
 import Report from "./pages/Report";
 import Track from "./pages/Track";
+import Admin from "./pages/Admin";
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/report" element={<Report />} />
           <Route path="/track" element={<Track />} />
+          <Route path="/admin" element={<Admin />} />
         </Routes>
       </main>
       <Footer />

@@ -7,7 +7,7 @@ const links = [
   { to: "/", label: "Home" },
   { to: "/report", label: "Report Issue" },
   { to: "/track", label: "Track" },
-  { to: "#", label: "Admin" },
+  { to: "/admin", label: "Admin" },
 ];
 
 export default function Navbar() {

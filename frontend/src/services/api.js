@@ -1,4 +1,33 @@
 const API = import.meta.env.VITE_BACKEND_URL || "/api";
+const TOKEN_STORAGE_KEY = "swachhcheck_admin_token";
+
+/**
+ * Resolve relative `/uploads/...` media paths against the backend origin
+ * when VITE_BACKEND_URL points to a separate host/port (e.g. http://localhost:8000/api).
+ */
+export function resolveMediaUrl(url) {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
+    return url;
+  }
+  if (url.startsWith("/") && API.startsWith("http")) {
+    const origin = API.replace(/\/api\/?$/, "");
+    return `${origin}${url}`;
+  }
+  return url;
+}
+
+export function getAuthToken() {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setAuthToken(token) {
+  localStorage.setItem(TOKEN_STORAGE_KEY, token);
+}
+
+export function clearAuthToken() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
 
 export async function analyzeImage(file) {
   const fd = new FormData();
@@ -46,12 +75,54 @@ export async function fetchStats() {
   return res.json();
 }
 
+export async function fetchAnalyticsSummary() {
+  const res = await fetch(`${API}/complaints/analytics/summary`);
+  if (!res.ok) throw new Error(`Analytics fetch failed (${res.status})`);
+  return res.json();
+}
+
 export async function adminLogin(username, password) {
   const res = await fetch(`${API}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
-  if (!res.ok) throw new Error(`Login failed (${res.status})`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Login failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function verifyAdminToken(token) {
+  const res = await fetch(`${API}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error("Session expired");
+  return res.json();
+}
+
+export async function updateComplaintStatus(complaintId, { status, admin_notes, after_image }, token) {
+  const fd = new FormData();
+  fd.append("status", status);
+  if (admin_notes !== undefined && admin_notes !== null) {
+    fd.append("admin_notes", admin_notes);
+  }
+  if (after_image) {
+    fd.append("after_image", after_image);
+  }
+
+  const res = await fetch(`${API}/complaints/${complaintId}/status`, {
+    method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: fd,
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Status update failed (${res.status})`);
+  }
   return res.json();
 }

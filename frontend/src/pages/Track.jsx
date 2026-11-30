@@ -1,8 +1,17 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Search, Loader2, AlertTriangle, CheckCircle2, Clock, Cpu, Wrench } from "lucide-react";
+import {
+  Search,
+  Loader2,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Cpu,
+  Wrench,
+  ShieldCheck,
+} from "lucide-react";
 import StatusBadge from "../components/StatusBadge";
-import { trackComplaint } from "../services/api";
+import { resolveMediaUrl, trackComplaint } from "../services/api";
 
 const STEPS = [
   { key: "Reported", label: "Reported", icon: Clock },
@@ -50,17 +59,22 @@ export default function Track() {
   };
 
   const currentStep = complaint ? stepIndex(complaint.status) : 0;
+  const hasBeforeAfterProof =
+    complaint &&
+    complaint.status === "Resolved" &&
+    Boolean(complaint.image_url) &&
+    Boolean(complaint.after_image_url);
 
   return (
     <section className="py-10 sm:py-16">
-      <div className="mx-auto max-w-2xl px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
         {/* Heading */}
         <div className="text-center mb-10">
           <h1 className="text-3xl sm:text-4xl font-display font-extrabold text-swachh-heading">
             Track Your Complaint
           </h1>
           <p className="mt-2 text-swachh-body">
-            Enter your tracking ID to see real-time status updates.
+            Enter your tracking ID to see real-time resolution progress and Before/After proof.
           </p>
         </div>
 
@@ -79,7 +93,7 @@ export default function Track() {
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl bg-swachh-primary px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-swachh-primary/20 hover:bg-swachh-primary-hover disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 rounded-xl bg-swachh-primary px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-swachh-primary/20 hover:bg-swachh-primary-hover disabled:opacity-50 transition-colors cursor-pointer"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -146,7 +160,7 @@ export default function Track() {
             {/* Progress timeline */}
             <div className="px-6 sm:px-8 py-7">
               <p className="text-xs font-semibold text-swachh-body uppercase tracking-wide mb-5">
-                Progress
+                Progress Timeline
               </p>
               <div className="flex items-center justify-between">
                 {STEPS.map((step, i) => {
@@ -155,7 +169,6 @@ export default function Track() {
                   const Icon = step.icon;
                   return (
                     <div key={step.key} className="flex items-center flex-1 last:flex-none">
-                      {/* Step circle */}
                       <div className="flex flex-col items-center">
                         <div
                           className={`flex h-10 w-10 items-center justify-center rounded-full border-2 transition-colors ${
@@ -174,7 +187,6 @@ export default function Track() {
                           {step.label}
                         </span>
                       </div>
-                      {/* Connecting line */}
                       {i < STEPS.length - 1 && (
                         <div
                           className={`flex-1 h-0.5 mx-2 rounded-full ${
@@ -216,7 +228,7 @@ export default function Track() {
               )}
               {complaint.created_at && (
                 <div>
-                  <p className="text-xs font-semibold text-swachh-body mb-0.5">Created</p>
+                  <p className="text-xs font-semibold text-swachh-body mb-0.5">Reported At</p>
                   <p className="text-swachh-heading font-medium">
                     {new Date(complaint.created_at).toLocaleDateString("en-IN", {
                       day: "numeric",
@@ -239,34 +251,88 @@ export default function Track() {
               )}
             </div>
 
-            {/* Before / After images */}
+            {/* Officer Notes */}
+            {complaint.admin_notes && (
+              <div className="mx-6 sm:mx-8 mb-6 rounded-xl bg-[#DCFCE7]/50 border border-[#DCFCE7] px-4 py-3 text-sm">
+                <p className="text-xs font-bold text-[#15803D] uppercase tracking-wide mb-1">
+                  Municipal Officer Note
+                </p>
+                <p className="text-[#143322]">{complaint.admin_notes}</p>
+              </div>
+            )}
+
+            {/* Before vs After Resolution Comparison Card */}
             {(complaint.image_url || complaint.after_image_url) && (
               <div className="px-6 sm:px-8 pb-8">
-                <p className="text-xs font-semibold text-swachh-body uppercase tracking-wide mb-3">
-                  Images
-                </p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {complaint.image_url && (
-                    <div>
-                      <p className="text-xs text-swachh-body mb-1 font-medium">Before</p>
-                      <img
-                        src={complaint.image_url}
-                        alt="Before"
-                        className="w-full rounded-xl border border-swachh-border object-cover max-h-56"
-                      />
+                {hasBeforeAfterProof ? (
+                  <div className="rounded-2xl border border-[#DCFCE7] bg-[#F7F9F4] p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-2 mb-4">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="h-5 w-5 text-[#15803D]" />
+                        <h3 className="text-sm font-display font-bold text-[#143322]">
+                          Before vs. After Cleanup Proof
+                        </h3>
+                      </div>
+                      <span className="rounded-full bg-[#DCFCE7] text-[#166534] px-3 py-0.5 text-[11px] font-bold">
+                        Cleaned &amp; Verified
+                      </span>
                     </div>
-                  )}
-                  {complaint.after_image_url && (
-                    <div>
-                      <p className="text-xs text-swachh-body mb-1 font-medium">After</p>
-                      <img
-                        src={complaint.after_image_url}
-                        alt="After"
-                        className="w-full rounded-xl border border-swachh-border object-cover max-h-56"
-                      />
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="bg-white rounded-xl border border-[#E2E8F0] p-2.5">
+                        <span className="inline-block rounded-full bg-[#FEF3C7] text-[#92400E] px-2.5 py-0.5 text-[11px] font-semibold mb-2">
+                          Before (Reported)
+                        </span>
+                        <img
+                          src={resolveMediaUrl(complaint.image_url)}
+                          alt="Before reported issue"
+                          className="w-full rounded-lg object-cover h-52"
+                        />
+                      </div>
+                      <div className="bg-white rounded-xl border border-[#15803D]/30 p-2.5">
+                        <span className="inline-block rounded-full bg-[#DCFCE7] text-[#166534] px-2.5 py-0.5 text-[11px] font-semibold mb-2">
+                          After (Cleaned &amp; Verified)
+                        </span>
+                        <img
+                          src={resolveMediaUrl(complaint.after_image_url)}
+                          alt="After cleanup verified"
+                          className="w-full rounded-lg object-cover h-52"
+                        />
+                      </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xs font-semibold text-swachh-body uppercase tracking-wide mb-3">
+                      Evidence Photos
+                    </p>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {complaint.image_url && (
+                        <div>
+                          <p className="text-xs text-swachh-body mb-1 font-medium">
+                            Before (Reported)
+                          </p>
+                          <img
+                            src={resolveMediaUrl(complaint.image_url)}
+                            alt="Before"
+                            className="w-full rounded-xl border border-swachh-border object-cover max-h-56"
+                          />
+                        </div>
+                      )}
+                      {complaint.after_image_url && (
+                        <div>
+                          <p className="text-xs text-[#15803D] mb-1 font-semibold">
+                            After (Cleaned &amp; Verified)
+                          </p>
+                          <img
+                            src={resolveMediaUrl(complaint.after_image_url)}
+                            alt="After"
+                            className="w-full rounded-xl border border-[#15803D]/30 object-cover max-h-56"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </motion.div>

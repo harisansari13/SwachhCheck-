@@ -143,7 +143,7 @@ export default function Landing() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              to="#"
+              to="/admin"
               className="inline-flex items-center gap-2 rounded-xl border border-swachh-border bg-white px-7 py-3.5 text-sm font-semibold text-swachh-heading hover:bg-swachh-accent transition-colors"
             >
               Admin Command Center

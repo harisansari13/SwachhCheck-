@@ -4,7 +4,7 @@ Database configuration and session management.
 import os
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 load_dotenv()
@@ -32,8 +32,21 @@ def get_db():
 
 
 def init_db() -> None:
-    """Create all tables defined in the ORM metadata."""
+    """Create all tables defined in the ORM metadata and ensure Phase 2 columns exist."""
     # Import models so they are registered on Base.metadata before create_all
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+
+    # Safely add Phase 2 columns if migrating an existing Phase 1 table
+    inspector = inspect(engine)
+    if "complaints" in inspector.get_table_names():
+        existing_cols = {col["name"] for col in inspector.get_columns("complaints")}
+        migrations = {
+            "landmark_notes": "ALTER TABLE complaints ADD COLUMN landmark_notes TEXT",
+            "admin_notes": "ALTER TABLE complaints ADD COLUMN admin_notes TEXT",
+        }
+        with engine.begin() as conn:
+            for col_name, ddl in migrations.items():
+                if col_name not in existing_cols:
+                    conn.execute(text(ddl))

@@ -73,3 +73,9 @@ def admin_login(body: AdminLoginRequest):
         )
     token = create_access_token(subject=body.username)
     return TokenResponse(access_token=token)
+
+
+@router.get("/me")
+def get_admin_profile(admin_username: str = Depends(get_current_admin)):
+    """Verify current JWT and return the authenticated municipal officer identity."""
+    return {"username": admin_username, "role": "municipal_officer"}
