@@ -5,6 +5,7 @@ import Footer from "./components/Footer";
 import Landing from "./pages/Landing";
 import Report from "./pages/Report";
 import Track from "./pages/Track";
+import PayTax from "./pages/PayTax";
 import Admin from "./pages/Admin";
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
             <Route path="/" element={<Landing />} />
             <Route path="/report" element={<Report />} />
             <Route path="/track" element={<Track />} />
+            <Route path="/pay-tax" element={<PayTax />} />
             <Route path="/admin" element={<Admin />} />
           </Routes>
         </main>

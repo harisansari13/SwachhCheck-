@@ -38,6 +38,7 @@ from app.schemas import (
 )
 from app.services import geo_service, storage_service, tracking_service
 from app.services.yolo_service import detect_waste
+from app.utils.cache import app_cache, invalidate_complaint_caches
 from app.utils.file_security import read_and_sanitize_image
 
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
@@ -208,6 +209,7 @@ async def create_complaint(
         )
         db.commit()
         db.refresh(duplicate)
+        invalidate_complaint_caches()
         return _serialize_complaint(duplicate, mask_pii=True)
 
     # ── Upload EXIF-stripped image ────────────────────────────────────
@@ -253,6 +255,7 @@ async def create_complaint(
     )
     db.commit()
     db.refresh(complaint)
+    invalidate_complaint_caches()
     return _serialize_complaint(complaint, mask_pii=True)
 
 
@@ -399,7 +402,12 @@ def get_stats(db: Session = Depends(get_db)):
 
 @router.get("/analytics/summary", response_model=AnalyticsSummaryResponse)
 def get_analytics_summary(db: Session = Depends(get_db)):
-    """Return real-time counts, SLA metrics, avg resolution hours, and ward/category breakdowns."""
+    """Return cached real-time counts, SLA metrics, avg resolution hours, and breakdowns."""
+    cache_key = "complaints:analytics:summary"
+    cached = app_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     now = datetime.now(timezone.utc)
     all_complaints: list[Complaint] = db.query(Complaint).all()
     total_complaints = len(all_complaints)
@@ -481,7 +489,7 @@ def get_analytics_summary(db: Session = Depends(get_db)):
         for w, vals in sorted(ward_status.items(), key=lambda x: x[1]["total"], reverse=True)
     ]
 
-    return AnalyticsSummaryResponse(
+    summary_resp = AnalyticsSummaryResponse(
         total_complaints=total_complaints,
         pending=pending,
         in_progress=in_progress,
@@ -501,6 +509,8 @@ def get_analytics_summary(db: Session = Depends(get_db)):
         ward_resolution_breakdown=ward_resolution_breakdown,
         by_ward=ward_resolution_breakdown,
     )
+    app_cache.set(cache_key, summary_resp, ttl_seconds=20.0)
+    return summary_resp
 
 
 # ── POST /seed-demo — Idempotent Demo Data Seeder (Admin only) ───────────────
@@ -657,6 +667,7 @@ def seed_demo_complaints(
 
     if inserted > 0:
         db.commit()
+        invalidate_complaint_caches()
 
     return DemoSeedResponse(
         inserted=inserted,
@@ -722,4 +733,5 @@ async def update_complaint_status(
 
     db.commit()
     db.refresh(complaint)
+    invalidate_complaint_caches()
     return _serialize_complaint(complaint, mask_pii=False)

@@ -9,8 +9,11 @@ import {
   Clock,
   Database,
   Download,
+  Droplets,
   Filter,
   Flame,
+  Home,
+  Landmark,
   Loader2,
   Lock,
   LogOut,
@@ -32,6 +35,7 @@ import {
   exportComplaintsCsv,
   fetchAnalyticsSummary,
   fetchComplaints,
+  fetchTaxAdminSummary,
   getAuthToken,
   resolveMediaUrl,
   seedDemoComplaints,
@@ -621,6 +625,7 @@ export default function Admin() {
 
   const [complaints, setComplaints] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  const [taxSummary, setTaxSummary] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -654,18 +659,20 @@ export default function Admin() {
     setLoadingData(true);
     setLoadError(null);
     try {
-      const [list, summary] = await Promise.all([
+      const [list, summary, taxStats] = await Promise.all([
         fetchComplaints(overdueOnly ? { overdue_only: true } : {}),
         fetchAnalyticsSummary(),
+        fetchTaxAdminSummary(token).catch(() => null),
       ]);
       setComplaints(list);
       setAnalytics(summary);
+      if (taxStats) setTaxSummary(taxStats);
     } catch (err) {
       setLoadError(err.message || "Failed to load municipal dashboard");
     } finally {
       setLoadingData(false);
     }
-  }, [overdueOnly]);
+  }, [overdueOnly, token]);
 
   useEffect(() => {
     if (token && officer) {
@@ -910,6 +917,92 @@ export default function Admin() {
           activeCategoryFilter={categoryFilter}
           onToggleCategory={(cat) => setCategoryFilter(cat)}
         />
+
+        {/* Municipal Tax Collection Summary Strip (Ghar Patti & Nul Patti) */}
+        <div className="warm-card rounded-3xl p-6 space-y-5 print-surface">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-display font-bold text-[#242723] flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D7E0D4]">
+                  <Landmark className="h-4 w-4 text-[#425C49]" />
+                </span>
+                Municipal Tax Collection Summary (Ghar Patti &amp; Nul Patti)
+              </h2>
+              <p className="text-xs text-[#5F645D] mt-1">
+                Real-time property &amp; water supply revenue collected via online portal
+              </p>
+            </div>
+            <span className="rounded-full bg-[#D7E0D4] px-3.5 py-1 text-xs font-bold text-[#242723]">
+              {taxSummary?.total_receipts ?? 0} Verified Receipt(s)
+            </span>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl bg-[#F5F3EE] border border-[#E6E2D8] p-4">
+              <p className="text-xs font-semibold text-[#5F645D] flex items-center gap-1.5">
+                <Home className="h-3.5 w-3.5 text-[#425C49]" />
+                Ghar Patti Collected
+              </p>
+              <p className="text-2xl font-display font-extrabold text-[#242723] mt-1">
+                ₹{Number(taxSummary?.ghar_patti_collected || 0).toLocaleString("en-IN")}
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#F5F3EE] border border-[#E6E2D8] p-4">
+              <p className="text-xs font-semibold text-[#5F645D] flex items-center gap-1.5">
+                <Droplets className="h-3.5 w-3.5 text-[#425C49]" />
+                Nul Patti Collected
+              </p>
+              <p className="text-2xl font-display font-extrabold text-[#425C49] mt-1">
+                ₹{Number(taxSummary?.nul_patti_collected || 0).toLocaleString("en-IN")}
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#F5F3EE] border border-[#E6E2D8] p-4">
+              <p className="text-xs font-semibold text-[#5F645D]">
+                Pending Municipal Dues
+              </p>
+              <p className="text-2xl font-display font-extrabold text-[#CC6F42] mt-1">
+                ₹{Number(taxSummary?.pending_municipal_dues || 0).toLocaleString("en-IN")}
+              </p>
+            </div>
+          </div>
+
+          {taxSummary?.recent_payments?.length > 0 && (
+            <div className="overflow-x-auto rounded-2xl border border-[#E6E2D8]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#F5F3EE] border-b border-[#E6E2D8] text-[10px] font-bold uppercase tracking-wider text-[#5F645D]">
+                    <th className="py-2.5 px-4">Receipt No</th>
+                    <th className="py-2.5 px-3">Property ID</th>
+                    <th className="py-2.5 px-3">Tax Type</th>
+                    <th className="py-2.5 px-3">Method</th>
+                    <th className="py-2.5 px-4 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E2D8] bg-[#FCFBF8]">
+                  {taxSummary.recent_payments.slice(0, 5).map((p) => (
+                    <tr key={p.receipt_no}>
+                      <td className="py-2.5 px-4 font-mono font-bold text-[#242723]">
+                        {p.receipt_no}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[#5F645D]">
+                        {p.property_id}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-[#425C49]">
+                        {p.tax_type}
+                      </td>
+                      <td className="py-2.5 px-3 text-[#5F645D]">{p.payment_method}</td>
+                      <td className="py-2.5 px-4 text-right font-bold text-[#242723]">
+                        ₹{Number(p.total_amount || 0).toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
 
         {/* Interactive Live Map Card */}
         <div className="warm-card rounded-3xl p-5 sm:p-6 space-y-4 no-print">

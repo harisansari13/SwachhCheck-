@@ -7,6 +7,7 @@ const links = [
   { to: "/", label: "Home" },
   { to: "/report", label: "Report Issue" },
   { to: "/track", label: "Track" },
+  { to: "/pay-tax", label: "Pay Tax" },
   { to: "/admin", label: "Admin" },
 ];
 

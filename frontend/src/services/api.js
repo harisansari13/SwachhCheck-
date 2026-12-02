@@ -276,3 +276,80 @@ export async function updateComplaintStatus(
   }
   return res.json();
 }
+
+// ── Municipal Tax ("Nul Patti" & "Ghar Patti") APIs ───────────────────────────
+
+export async function lookupTaxAccounts(query) {
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/tax/lookup?query=${encodeURIComponent(query)}`
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Tax account lookup failed"));
+  }
+  return res.json();
+}
+
+export async function fetchPublicTaxStats() {
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/tax/stats/public`);
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Could not load tax statistics"));
+  }
+  return res.json();
+}
+
+export async function createTaxOrder({ property_id, tax_type }, idempotencyKey) {
+  const headers = { "Content-Type": "application/json" };
+  if (idempotencyKey) {
+    headers["Idempotency-Key"] = idempotencyKey;
+  }
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/tax/create-order`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ property_id, tax_type }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Could not initiate tax payment order"));
+  }
+  return res.json();
+}
+
+export async function verifyTaxPayment(payload, idempotencyKey) {
+  const headers = { "Content-Type": "application/json" };
+  if (idempotencyKey) {
+    headers["Idempotency-Key"] = idempotencyKey;
+  }
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/tax/verify-payment`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    },
+    { timeoutMs: 25000, retries: 1 }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Payment verification failed"));
+  }
+  return res.json();
+}
+
+export async function fetchTaxReceipt(receiptNo) {
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/tax/receipt/${encodeURIComponent(receiptNo)}`
+  );
+  if (!res.ok) {
+    if (res.status === 404) return null;
+    throw new Error(await parseErrorMessage(res, "Receipt lookup failed"));
+  }
+  return res.json();
+}
+
+export async function fetchTaxAdminSummary(token) {
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/tax/admin/summary`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, "Could not load municipal tax summary"));
+  }
+  return res.json();
+}

@@ -15,6 +15,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -77,6 +78,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 # ── Security Headers Middleware ───────────────────────────────────────────────
@@ -91,7 +93,12 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=()"
 
     path = request.url.path
-    if path.startswith("/api/auth") or path.startswith("/api/complaints/export"):
+    if (
+        path.startswith("/api/auth")
+        or path.startswith("/api/complaints/export")
+        or path.startswith("/api/tax/admin")
+        or path.startswith("/api/tax/verify-payment")
+    ):
         response.headers["Cache-Control"] = "no-store"
 
     return response
@@ -126,11 +133,12 @@ app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 
-from app.routes import ai, auth, complaints  # noqa: E402
+from app.routes import ai, auth, complaints, tax  # noqa: E402
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(complaints.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
+app.include_router(tax.router, prefix="/api")
 
 
 # ── Deep Health Check ─────────────────────────────────────────────────────────

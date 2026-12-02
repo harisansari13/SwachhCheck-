@@ -194,3 +194,135 @@ class DemoSeedResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+# ── Municipal Tax ("Nul Patti" & "Ghar Patti") Schemas ────────────────────────
+
+ALLOWED_TAX_TYPES = {"Ghar Patti", "Nul Patti", "Both"}
+ALLOWED_PAYMENT_METHODS = {"UPI", "Debit/Credit Card", "NetBanking"}
+
+
+class TaxAccountResponse(BaseModel):
+    id: int
+    property_id: str
+    consumer_no: str
+    owner_name: str
+    masked_phone: Optional[str] = None
+    ward: str
+    address: str
+    property_area_sqft: float
+    financial_year: str
+    ghar_patti_due: float
+    ghar_patti_penalty: float
+    ghar_patti_status: str
+    nul_patti_due: float
+    nul_patti_penalty: float
+    nul_patti_status: str
+    total_pending: float = 0.0
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class TaxCreateOrderRequest(BaseModel):
+    property_id: str = Field(..., min_length=3, max_length=30)
+    tax_type: str = Field(..., pattern=r"^(Ghar Patti|Nul Patti|Both)$")
+
+    @field_validator("property_id")
+    @classmethod
+    def clean_pid(cls, v: str) -> str:
+        cleaned = sanitize_text(v, max_length=30)
+        if not cleaned:
+            raise ValueError("property_id is required.")
+        return cleaned.upper()
+
+
+class TaxOrderResponse(BaseModel):
+    order_id: str
+    property_id: str
+    consumer_no: str
+    owner_name: str
+    ward: str
+    financial_year: str
+    tax_type: str
+    base_amount: float
+    penalty_amount: float
+    total_amount: float
+    currency: str = "INR"
+    order_token: str
+    gateway_mode: str = "municipal_sandbox"
+    razorpay_key_id: Optional[str] = None
+    razorpay_order_id: Optional[str] = None
+
+
+class TaxVerifyPaymentRequest(BaseModel):
+    order_id: str = Field(..., min_length=4, max_length=40)
+    property_id: str = Field(..., min_length=3, max_length=30)
+    tax_type: str = Field(..., pattern=r"^(Ghar Patti|Nul Patti|Both)$")
+    order_token: str = Field(..., min_length=16, max_length=256)
+    payment_method: str = Field(..., pattern=r"^(UPI|Debit/Credit Card|NetBanking)$")
+    payer_name: Optional[str] = Field(None, max_length=120)
+    gateway_txn_id: Optional[str] = Field(None, max_length=80)
+    razorpay_payment_id: Optional[str] = Field(None, max_length=80)
+    razorpay_order_id: Optional[str] = Field(None, max_length=80)
+    razorpay_signature: Optional[str] = Field(None, max_length=256)
+
+    @field_validator("property_id")
+    @classmethod
+    def clean_verify_pid(cls, v: str) -> str:
+        cleaned = sanitize_text(v, max_length=30)
+        if not cleaned:
+            raise ValueError("property_id is required.")
+        return cleaned.upper()
+
+    @field_validator("payer_name")
+    @classmethod
+    def clean_payer(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=120)
+
+    @field_validator("gateway_txn_id")
+    @classmethod
+    def clean_txn_id(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=80)
+
+
+class TaxPaymentReceiptResponse(BaseModel):
+    id: int
+    receipt_no: str
+    order_id: str
+    property_id: str
+    consumer_no: Optional[str] = None
+    owner_name: Optional[str] = None
+    ward: Optional[str] = None
+    address: Optional[str] = None
+    financial_year: str = "2026-27"
+    tax_type: str
+    base_amount: float
+    penalty_amount: float
+    total_amount: float
+    payment_method: str
+    gateway_txn_id: str
+    signature_hash: str
+    status: str
+    payer_name: str
+    paid_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TaxPublicStatsResponse(BaseModel):
+    total_households: int
+    total_collected: float
+    ghar_patti_collected: float
+    nul_patti_collected: float
+    pending_dues: float
+    total_receipts: int
+
+
+class TaxAdminSummaryResponse(BaseModel):
+    ghar_patti_collected: float
+    nul_patti_collected: float
+    total_collected: float
+    pending_municipal_dues: float
+    total_receipts: int
+    recent_payments: List[TaxPaymentReceiptResponse] = []

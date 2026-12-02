@@ -256,6 +256,8 @@ def mask_phone(phone: Optional[str]) -> Optional[str]:
     """Mask reporter phone numbers for public endpoints (e.g., ******4321)."""
     if not phone:
         return None
+    if "*" in phone:
+        return phone
     digits = re.sub(r"\D", "", phone)
     if len(digits) <= 4:
         return "*" * len(digits) if digits else None
