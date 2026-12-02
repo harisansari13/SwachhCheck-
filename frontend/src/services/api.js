@@ -12,6 +12,8 @@ export const API_BASE_URL = rawBase.endsWith("/api")
   : rawBase;
 
 const TOKEN_STORAGE_KEY = "swachhcheck_admin_token";
+const RECENT_IDS_KEY = "swachhcheck_recent_tracking_ids";
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504]);
 
 /**
  * Resolve relative `/uploads/...` media paths via API_BASE_URL (default: relative `/uploads/...`).
@@ -42,25 +44,100 @@ export function clearAuthToken() {
   localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+export function getRecentTrackingIds() {
+  try {
+    const raw = localStorage.getItem(RECENT_IDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentTrackingId(trackingId) {
+  if (!trackingId) return;
+  try {
+    const clean = String(trackingId).trim().toUpperCase();
+    if (!clean) return;
+    const current = getRecentTrackingIds().filter((id) => id !== clean);
+    const next = [clean, ...current].slice(0, 6);
+    localStorage.setItem(RECENT_IDS_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+/**
+ * Resilient fetch wrapper with timeout + 1 smart retry on transient network or 502-504 errors.
+ */
+async function fetchWithRetry(url, options = {}, { timeoutMs = 22000, retries = 1 } = {}) {
+  let attempt = 0;
+
+  while (attempt <= retries) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (TRANSIENT_STATUS_CODES.has(response.status) && attempt < retries) {
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, 850));
+        continue;
+      }
+      return response;
+    } catch (err) {
+      clearTimeout(timer);
+      const isAbort = err?.name === "AbortError";
+      if (attempt < retries) {
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, 850));
+        continue;
+      }
+      if (isAbort) {
+        throw new Error("Request timed out. The server may be waking up—please retry.");
+      }
+      throw new Error("Network connection failed. Please check your internet or backend server.");
+    }
+  }
+  throw new Error("Unable to complete request.");
+}
+
+async function parseErrorMessage(res, fallbackPrefix) {
+  const err = await res.json().catch(() => null);
+  if (err?.detail) {
+    return typeof err.detail === "string" ? err.detail : fallbackPrefix;
+  }
+  if (res.status === 401) return "Session expired or invalid credentials. Please sign in again.";
+  if (res.status === 404) return "Requested record was not found.";
+  if (res.status >= 500) return "Server error occurred. Please try again in a moment.";
+  return `${fallbackPrefix} (${res.status})`;
+}
+
 export async function analyzeImage(file) {
   const fd = new FormData();
   fd.append("image", file);
-  const res = await fetch(`${API_BASE_URL}/api/ai/analyze`, {
-    method: "POST",
-    body: fd,
-  });
-  if (!res.ok) throw new Error(`Analysis failed (${res.status})`);
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/ai/analyze`,
+    { method: "POST", body: fd },
+    { timeoutMs: 30000, retries: 1 }
+  );
+  if (!res.ok) throw new Error(await parseErrorMessage(res, "AI image analysis failed"));
   return res.json();
 }
 
 export async function submitComplaint(formData) {
-  const res = await fetch(`${API_BASE_URL}/api/complaints/`, {
-    method: "POST",
-    body: formData,
-  });
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/complaints/`,
+    { method: "POST", body: formData },
+    { timeoutMs: 30000, retries: 1 }
+  );
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Submission failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "Complaint submission failed"));
   }
   return res.json();
 }
@@ -73,8 +150,8 @@ export async function fetchComplaints(filters = {}) {
     }
   });
   const qs = params.toString();
-  const res = await fetch(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`);
-  if (!res.ok) throw new Error(`Fetch complaints failed (${res.status})`);
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`);
+  if (!res.ok) throw new Error(await parseErrorMessage(res, "Could not load complaints"));
   return res.json();
 }
 
@@ -86,7 +163,7 @@ export async function exportComplaintsCsv(filters = {}, token) {
     }
   });
   const qs = params.toString();
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `${API_BASE_URL}/api/complaints/export/csv${qs ? `?${qs}` : ""}`,
     {
       headers: {
@@ -95,8 +172,7 @@ export async function exportComplaintsCsv(filters = {}, token) {
     }
   );
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `CSV export failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "CSV export failed"));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -110,57 +186,55 @@ export async function exportComplaintsCsv(filters = {}, token) {
 }
 
 export async function trackComplaint(trackingId) {
-  const res = await fetch(
+  const res = await fetchWithRetry(
     `${API_BASE_URL}/api/complaints/track/${encodeURIComponent(trackingId)}`
   );
   if (!res.ok) {
     if (res.status === 404) return null;
-    throw new Error(`Tracking failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "Could not fetch tracking status"));
   }
   return res.json();
 }
 
 export async function fetchStats() {
-  const res = await fetch(`${API_BASE_URL}/api/complaints/stats`);
-  if (!res.ok) throw new Error(`Stats fetch failed (${res.status})`);
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/stats`);
+  if (!res.ok) throw new Error(await parseErrorMessage(res, "Stats fetch failed"));
   return res.json();
 }
 
 export async function fetchAnalyticsSummary() {
-  const res = await fetch(`${API_BASE_URL}/api/complaints/analytics/summary`);
-  if (!res.ok) throw new Error(`Analytics fetch failed (${res.status})`);
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/analytics/summary`);
+  if (!res.ok) throw new Error(await parseErrorMessage(res, "Analytics fetch failed"));
   return res.json();
 }
 
 export async function seedDemoComplaints(token) {
-  const res = await fetch(`${API_BASE_URL}/api/complaints/seed-demo`, {
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/seed-demo`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
     },
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Demo seeding failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "Demo seeding failed"));
   }
   return res.json();
 }
 
 export async function adminLogin(username, password) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Login failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "Login failed"));
   }
   return res.json();
 }
 
 export async function verifyAdminToken(token) {
-  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error("Session expired");
@@ -181,17 +255,20 @@ export async function updateComplaintStatus(
     fd.append("after_image", after_image);
   }
 
-  const res = await fetch(`${API_BASE_URL}/api/complaints/${complaintId}/status`, {
-    method: "PATCH",
-    headers: {
-      Authorization: `Bearer ${token}`,
+  const res = await fetchWithRetry(
+    `${API_BASE_URL}/api/complaints/${complaintId}/status`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: fd,
     },
-    body: fd,
-  });
+    { timeoutMs: 30000, retries: 1 }
+  );
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Status update failed (${res.status})`);
+    throw new Error(await parseErrorMessage(res, "Status update failed"));
   }
   return res.json();
 }

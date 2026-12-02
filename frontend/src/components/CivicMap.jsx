@@ -11,29 +11,29 @@ const HAS_VALID_MAPS_KEY =
   !GOOGLE_MAPS_API_KEY.startsWith("your_");
 
 const LIGHT_MAP_STYLES = [
-  { elementType: "geometry", stylers: [{ color: "#f7f9f4" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#334155" }] },
-  { elementType: "labels.text.stroke", stylers: [{ color: "#ffffff" }] },
+  { elementType: "geometry", stylers: [{ color: "#f5f3ee" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#5f645d" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#fcfbf8" }] },
   { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-  { featureType: "road.arterial", elementType: "geometry", stylers: [{ color: "#e2e8f0" }] },
-  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#dcfce7" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#dbeafe" }] },
-  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#dcfce7" }] },
+  { featureType: "road.arterial", elementType: "geometry", stylers: [{ color: "#e6e2d8" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#d7e0d4" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#dbe7e4" }] },
+  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#d7e0d4" }] },
 ];
 
 const DEFAULT_CENTER = { lat: 28.6139, lng: 77.209 };
 
 export function getPinColor(complaint) {
-  if (complaint.status === "Resolved") return "#15803D"; // Emerald green
-  if (complaint.status === "In Progress") return "#D97706"; // Amber
-  return "#DC2626"; // Red (Pending / High Severity / Rejected)
+  if (complaint.status === "Resolved") return "#425C49"; // Botanical Forest Green
+  if (complaint.status === "In Progress") return "#D97706"; // Warm Amber
+  return "#E08355"; // Terracotta / Pending / High Priority
 }
 
 function makeMarkerIcon(color) {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
-      <path d="M16 0C7.163 0 0 7.163 0 16c0 11 16 24 16 24s16-13 16-24C32 7.163 24.837 0 16 0z" fill="${color}" stroke="#FFFFFF" stroke-width="2.5"/>
-      <circle cx="16" cy="15" r="6" fill="#FFFFFF"/>
+      <path d="M16 0C7.163 0 0 7.163 0 16c0 11 16 24 16 24s16-13 16-24C32 7.163 24.837 0 16 0z" fill="${color}" stroke="#FCFBF8" stroke-width="2.5"/>
+      <circle cx="16" cy="15" r="6" fill="#FCFBF8"/>
     </svg>
   `.trim();
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
@@ -61,7 +61,7 @@ function useGoogleMapsGuard() {
   const canRenderGoogleMap =
     HAS_VALID_MAPS_KEY && loader.isLoaded && !loader.loadError && !authFailed;
 
-  return { canRenderGoogleMap, isLoading: HAS_VALID_MAPS_KEY && !loader.isLoaded && !loader.loadError && !authFailed };
+  return { canRenderGoogleMap };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -73,15 +73,15 @@ function PinInfoCard({ complaint, onManage, onClose }) {
     complaint.confidence != null ? `${Math.round(complaint.confidence * 100)}%` : "N/A";
 
   return (
-    <div className="w-64 bg-white rounded-xl p-1 text-left font-sans">
+    <div className="w-64 bg-[#FCFBF8] rounded-2xl p-1 text-left font-sans">
       {complaint.image_url && (
-        <div className="relative mb-2.5 overflow-hidden rounded-lg border border-[#E2E8F0] bg-[#F7F9F4]">
+        <div className="relative mb-2.5 overflow-hidden rounded-xl border border-[#E6E2D8] bg-[#F5F3EE]">
           <img
             src={resolveMediaUrl(complaint.image_url)}
             alt={complaint.category}
             className="h-28 w-full object-cover"
           />
-          <span className="absolute top-2 left-2 rounded-full bg-white/90 backdrop-blur px-2 py-0.5 text-[10px] font-bold text-[#143322] shadow-sm">
+          <span className="absolute top-2 left-2 rounded-full bg-[#FCFBF8]/95 backdrop-blur px-2.5 py-0.5 text-[10px] font-bold text-[#242723] shadow-sm">
             {complaint.tracking_id}
           </span>
         </div>
@@ -89,24 +89,24 @@ function PinInfoCard({ complaint, onManage, onClose }) {
 
       <div className="flex items-start justify-between gap-2 mb-2">
         <div>
-          <p className="text-sm font-bold text-[#143322] leading-tight">
+          <p className="text-sm font-bold text-[#242723] leading-tight">
             {complaint.category}
           </p>
-          <p className="text-[11px] text-[#475569] mt-0.5 truncate max-w-[140px]">
+          <p className="text-[11px] text-[#5F645D] mt-0.5 truncate max-w-[140px]">
             {complaint.ward || complaint.address || "Geotagged Issue"}
           </p>
         </div>
         <StatusBadge status={complaint.status} />
       </div>
 
-      <div className="flex items-center justify-between text-xs text-[#475569] bg-[#F7F9F4] rounded-lg px-2.5 py-1.5 mb-3 border border-[#E2E8F0]">
+      <div className="flex items-center justify-between text-xs text-[#5F645D] bg-[#F5F3EE] rounded-xl px-2.5 py-1.5 mb-3 border border-[#E6E2D8]">
         <span className="inline-flex items-center gap-1 font-medium">
-          <Sparkles className="h-3.5 w-3.5 text-[#15803D]" />
-          AI: <strong className="text-[#143322]">{confPct}</strong>
+          <Sparkles className="h-3.5 w-3.5 text-[#425C49]" />
+          AI: <strong className="text-[#242723]">{confPct}</strong>
         </span>
         <span className="inline-flex items-center gap-1 font-medium">
-          <Users className="h-3.5 w-3.5 text-[#15803D]" />
-          Reports: <strong className="text-[#143322]">{complaint.report_count ?? 1}</strong>
+          <Users className="h-3.5 w-3.5 text-[#425C49]" />
+          Reports: <strong className="text-[#242723]">{complaint.report_count ?? 1}</strong>
         </span>
       </div>
 
@@ -114,7 +114,7 @@ function PinInfoCard({ complaint, onManage, onClose }) {
         <button
           type="button"
           onClick={() => onManage(complaint)}
-          className="flex-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold py-2 px-3 transition-colors cursor-pointer"
+          className="flex-1 rounded-full bg-[#E08355] hover:bg-[#CC6F42] text-white text-xs font-semibold py-2 px-3 transition-colors cursor-pointer"
         >
           Manage Issue
         </button>
@@ -122,7 +122,7 @@ function PinInfoCard({ complaint, onManage, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#E2E8F0] p-2 text-[#475569] hover:bg-[#F7F9F4] cursor-pointer"
+            className="rounded-full border border-[#E6E2D8] p-2 text-[#5F645D] hover:bg-[#F5F3EE] cursor-pointer"
             aria-label="Close info card"
           >
             <X className="h-3.5 w-3.5" />
@@ -156,7 +156,6 @@ export function AdminLiveMap({ complaints = [], onSelectComplaint }) {
     return { lat: avgLat, lng: avgLng };
   }, [validComplaints]);
 
-  // Compute normalized 10%-90% canvas positions for the fallback radar map
   const bounds = useMemo(() => {
     if (validComplaints.length === 0) {
       return { minLat: 28.58, maxLat: 28.65, minLng: 77.17, maxLng: 77.25 };
@@ -179,7 +178,7 @@ export function AdminLiveMap({ complaints = [], onSelectComplaint }) {
 
   if (canRenderGoogleMap) {
     return (
-      <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0]">
+      <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-[#E6E2D8]">
         <GoogleMap
           mapContainerStyle={{ width: "100%", height: "100%" }}
           center={center}
@@ -222,54 +221,49 @@ export function AdminLiveMap({ complaints = [], onSelectComplaint }) {
     );
   }
 
-  // Fallback Interactive Civic Coordinate Canvas (runs cleanly when Google Maps key isn't configured)
   return (
-    <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F7F9F4]">
-      {/* Cartographic Light Grid Background */}
+    <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE]">
       <svg className="absolute inset-0 h-full w-full pointer-events-none" aria-hidden="true">
         <defs>
           <pattern id="civic-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#E2E8F0" strokeWidth="1" />
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#E6E2D8" strokeWidth="1" />
           </pattern>
           <pattern id="civic-subgrid" width="160" height="160" patternUnits="userSpaceOnUse">
             <rect width="160" height="160" fill="url(#civic-grid)" />
-            <path d="M 160 0 L 0 0 0 160" fill="none" stroke="#CBD5E1" strokeWidth="1.2" />
+            <path d="M 160 0 L 0 0 0 160" fill="none" stroke="#D7E0D4" strokeWidth="1.2" />
           </pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#civic-subgrid)" />
-        {/* Stylized civic road arcs */}
         <path
           d="M -20 120 Q 280 180 620 95 T 1200 160"
           fill="none"
-          stroke="#FFFFFF"
+          stroke="#FCFBF8"
           strokeWidth="10"
         />
         <path
           d="M 180 -20 Q 240 200 210 440"
           fill="none"
-          stroke="#FFFFFF"
+          stroke="#FCFBF8"
           strokeWidth="8"
         />
         <path
           d="M 520 -20 Q 590 220 670 440"
           fill="none"
-          stroke="#DCFCE7"
+          stroke="#D7E0D4"
           strokeWidth="12"
         />
       </svg>
 
-      {/* Top badge */}
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-full bg-white/95 backdrop-blur-md border border-[#E2E8F0] px-3 py-1.5 shadow-sm">
-        <Compass className="h-4 w-4 text-[#15803D]" />
-        <span className="text-xs font-semibold text-[#143322]">
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-full bg-[#FCFBF8]/95 backdrop-blur-md border border-[#E6E2D8] px-3.5 py-1.5 shadow-sm">
+        <Compass className="h-4 w-4 text-[#425C49]" />
+        <span className="text-xs font-semibold text-[#242723]">
           Interactive Coordinate Map
         </span>
-        <span className="text-[11px] text-[#475569] hidden sm:inline">
+        <span className="text-[11px] text-[#5F645D] hidden sm:inline">
           · {validComplaints.length} geotagged pin{validComplaints.length === 1 ? "" : "s"}
         </span>
       </div>
 
-      {/* Pins */}
       {validComplaints.map((c) => {
         const xPct =
           10 +
@@ -301,12 +295,12 @@ export function AdminLiveMap({ complaints = [], onSelectComplaint }) {
           >
             <div className="relative flex flex-col items-center">
               <span
-                className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-white shadow-md"
+                className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#FCFBF8] shadow-md"
                 style={{ backgroundColor: color }}
               >
                 <MapPin className="h-4 w-4 text-white" />
               </span>
-              <span className="mt-0.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-bold text-[#143322] shadow-sm opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-[#E2E8F0]">
+              <span className="mt-0.5 rounded-full bg-[#FCFBF8]/95 px-2 py-0.5 text-[10px] font-bold text-[#242723] shadow-sm opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-[#E6E2D8]">
                 {c.category}
               </span>
             </div>
@@ -316,21 +310,20 @@ export function AdminLiveMap({ complaints = [], onSelectComplaint }) {
 
       {validComplaints.length === 0 && (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#DCFCE7] mb-3">
-            <MapPin className="h-6 w-6 text-[#15803D]" />
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#D7E0D4] mb-3">
+            <MapPin className="h-6 w-6 text-[#425C49]" />
           </div>
-          <p className="text-sm font-semibold text-[#143322]">
+          <p className="text-sm font-semibold text-[#242723]">
             No geotagged complaints match your current filter
           </p>
-          <p className="text-xs text-[#475569] mt-1">
-            Submit a report or adjust filters to view live pins.
+          <p className="text-xs text-[#5F645D] mt-1">
+            Load demo data or adjust filters to view live pins.
           </p>
         </div>
       )}
 
-      {/* Sleek White InfoWindow Card */}
       {activePin && (
-        <div className="absolute bottom-3 right-3 z-30 rounded-2xl border border-[#E2E8F0] bg-white p-3 shadow-xl">
+        <div className="absolute bottom-3 right-3 z-30 rounded-3xl border border-[#E6E2D8] bg-[#FCFBF8] p-3 shadow-xl">
           <PinInfoCard
             complaint={activePin}
             onManage={(c) => {
@@ -357,7 +350,6 @@ export function PinDropperMap({ latitude, longitude, onChangeCoords, onRecenterG
 
   const [anchor, setAnchor] = useState({ lat: latNum, lng: lngNum });
 
-  // Sync anchor when GPS initially loads from empty
   useEffect(() => {
     if (Number.isFinite(parseFloat(latitude)) && Number.isFinite(parseFloat(longitude))) {
       const nextLat = parseFloat(latitude);
@@ -372,30 +364,28 @@ export function PinDropperMap({ latitude, longitude, onChangeCoords, onRecenterG
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width - 0.5;
     const relY = 0.5 - (e.clientY - rect.top) / rect.height;
-    // +/- 0.01 deg (~1.1 km window around anchor)
     const span = 0.015;
     const newLat = anchor.lat + relY * span;
     const newLng = anchor.lng + relX * span;
     onChangeCoords(newLat.toFixed(6), newLng.toFixed(6));
   };
 
-  // Pin position inside fallback window
   const span = 0.015;
   const pinXPct = Math.max(8, Math.min(92, 50 + ((lngNum - anchor.lng) / span) * 100));
   const pinYPct = Math.max(12, Math.min(88, 50 - ((latNum - anchor.lat) / span) * 100));
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-swachh-body flex items-center gap-1.5">
-          <Navigation className="h-3.5 w-3.5 text-swachh-primary" />
+        <span className="text-xs font-semibold text-[#5F645D] flex items-center gap-1.5">
+          <Navigation className="h-3.5 w-3.5 text-[#425C49]" />
           Pin Location Preview (click or drag to fine-tune)
         </span>
         {onRecenterGPS && (
           <button
             type="button"
             onClick={onRecenterGPS}
-            className="inline-flex items-center gap-1 rounded-lg border border-swachh-border bg-white px-2.5 py-1 text-[11px] font-semibold text-swachh-primary hover:bg-swachh-accent transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E6E2D8] bg-[#FCFBF8] px-3 py-1 text-[11px] font-semibold text-[#425C49] hover:bg-[#D7E0D4]/60 transition-colors cursor-pointer"
           >
             <RefreshCw className="h-3 w-3" />
             Use GPS
@@ -404,7 +394,7 @@ export function PinDropperMap({ latitude, longitude, onChangeCoords, onRecenterG
       </div>
 
       {canRenderGoogleMap ? (
-        <div className="h-56 w-full overflow-hidden rounded-xl border border-swachh-border">
+        <div className="h-56 w-full overflow-hidden rounded-2xl border border-[#E6E2D8]">
           <GoogleMap
             mapContainerStyle={{ width: "100%", height: "100%" }}
             center={{ lat: latNum, lng: lngNum }}
@@ -424,7 +414,7 @@ export function PinDropperMap({ latitude, longitude, onChangeCoords, onRecenterG
             <MarkerF
               position={{ lat: latNum, lng: lngNum }}
               draggable
-              icon={makeMarkerIcon("#15803D")}
+              icon={makeMarkerIcon("#E08355")}
               onDragEnd={(e) => {
                 if (e.latLng) {
                   onChangeCoords(e.latLng.lat().toFixed(6), e.latLng.lng().toFixed(6));
@@ -441,34 +431,31 @@ export function PinDropperMap({ latitude, longitude, onChangeCoords, onRecenterG
           onKeyDown={(e) => {
             if (e.key === "Enter") onRecenterGPS?.();
           }}
-          className="relative h-56 w-full overflow-hidden rounded-xl border border-swachh-border bg-swachh-bg cursor-crosshair select-none"
+          className="relative h-56 w-full overflow-hidden rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] cursor-crosshair select-none"
         >
           <svg className="absolute inset-0 h-full w-full pointer-events-none" aria-hidden="true">
             <defs>
               <pattern id="dropper-grid" width="32" height="32" patternUnits="userSpaceOnUse">
-                <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E2E8F0" strokeWidth="1" />
+                <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E6E2D8" strokeWidth="1" />
               </pattern>
             </defs>
             <rect width="100%" height="100%" fill="url(#dropper-grid)" />
-            <circle cx="50%" cy="50%" r="48" fill="none" stroke="#DCFCE7" strokeWidth="2" />
-            <circle cx="50%" cy="50%" r="96" fill="none" stroke="#E2E8F0" strokeDasharray="4 4" strokeWidth="1.5" />
+            <circle cx="50%" cy="50%" r="48" fill="none" stroke="#D7E0D4" strokeWidth="2" />
+            <circle cx="50%" cy="50%" r="96" fill="none" stroke="#C5D0C2" strokeDasharray="4 4" strokeWidth="1.5" />
           </svg>
 
-          {/* Dropper Pin */}
           <div
             className="absolute -translate-x-1/2 -translate-y-full pointer-events-none transition-all duration-150"
             style={{ left: `${pinXPct}%`, top: `${pinYPct}%` }}
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#15803D] border-2 border-white shadow-lg">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E08355] border-2 border-[#FCFBF8] shadow-lg">
               <MapPin className="h-4 w-4 text-white" />
             </div>
           </div>
 
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between rounded-lg bg-white/95 backdrop-blur px-3 py-1.5 text-[11px] text-swachh-body border border-swachh-border shadow-sm pointer-events-none">
-            <span>
-              Click anywhere on pad to drop pin
-            </span>
-            <span className="font-mono font-semibold text-swachh-heading">
+          <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between rounded-full bg-[#FCFBF8]/95 backdrop-blur px-3.5 py-1.5 text-[11px] text-[#5F645D] border border-[#E6E2D8] shadow-sm pointer-events-none">
+            <span>Tap pad to drop pin</span>
+            <span className="font-mono font-semibold text-[#242723]">
               {latNum.toFixed(5)}, {lngNum.toFixed(5)}
             </span>
           </div>

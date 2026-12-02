@@ -1,20 +1,49 @@
 @import "tailwindcss";
 
+:root {
+  --bg-canvas: #F5F3EE;
+  --bg-surface: #FCFBF8;
+  --bg-white: #FFFFFF;
+  --border-warm: #E6E2D8;
+  --sage-soft: #D7E0D4;
+  --sage-mid: #C5D0C2;
+  --sage-deep: #849983;
+  --forest: #425C49;
+  --forest-hover: #354C3B;
+  --terracotta: #E08355;
+  --terracotta-hover: #CC6F42;
+  --text-heading: #242723;
+  --text-body: #5F645D;
+}
+
 @theme {
-  --color-swachh-bg: #F7F9F4;
-  --color-swachh-surface: #FFFFFF;
-  --color-swachh-primary: #15803D;
-  --color-swachh-primary-hover: #166534;
-  --color-swachh-accent: #DCFCE7;
-  --color-swachh-heading: #143322;
-  --color-swachh-body: #475569;
-  --color-swachh-border: #E2E8F0;
+  --color-swachh-bg: #F5F3EE;
+  --color-swachh-surface: #FCFBF8;
+  --color-swachh-primary: #425C49;
+  --color-swachh-primary-hover: #354C3B;
+  --color-swachh-terracotta: #E08355;
+  --color-swachh-terracotta-hover: #CC6F42;
+  --color-swachh-sage-soft: #D7E0D4;
+  --color-swachh-sage-mid: #C5D0C2;
+  --color-swachh-sage-deep: #849983;
+  --color-swachh-accent: #D7E0D4;
+  --color-swachh-heading: #242723;
+  --color-swachh-body: #5F645D;
+  --color-swachh-border: #E6E2D8;
   --font-sans: "Inter", "Plus Jakarta Sans", system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
 }
 
 body {
+  background-color: var(--bg-canvas);
+  color: var(--text-heading);
   font-family: var(--font-sans);
+}
+
+.warm-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-warm);
+  box-shadow: 0 10px 30px -14px rgba(36, 39, 35, 0.08);
 }
 
 @media print {
@@ -25,7 +54,7 @@ body {
 
   body {
     background: #FFFFFF !important;
-    color: #143322 !important;
+    color: #242723 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -42,7 +71,7 @@ body {
 
   .print-surface {
     box-shadow: none !important;
-    border: 1px solid #CBD5E1 !important;
+    border: 1px solid #D6D1C6 !important;
     break-inside: avoid;
   }
 }

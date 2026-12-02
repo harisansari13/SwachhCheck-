@@ -24,6 +24,7 @@ import {
   Users,
   Wrench,
   X,
+  ZoomIn,
 } from "lucide-react";
 import {
   adminLogin,
@@ -42,19 +43,20 @@ import StatusBadge from "../components/StatusBadge";
 import BoundingBoxOverlay from "../components/BoundingBoxOverlay";
 import { AdminLiveMap } from "../components/CivicMap";
 import AnalyticsCharts from "../components/AnalyticsCharts";
+import { useToast } from "../components/ToastProvider";
 
 const SEVERITY_BADGE = {
-  Low: "bg-[#DCFCE7] text-[#166534]",
+  Low: "bg-[#D7E0D4] text-[#2E4735]",
   Medium: "bg-[#FEF3C7] text-[#92400E]",
   High: "bg-[#FEE2E2] text-[#991B1B]",
 };
 
-function KPICard({ icon: Icon, label, value, badgeText, badgeClass }) {
+function KPICard({ icon: Icon, label, value, badgeText, badgeClass, loading }) {
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 shadow-sm hover:shadow-md transition-shadow print-surface">
+    <div className="warm-card rounded-3xl p-5 hover:shadow-md transition-shadow print-surface">
       <div className="flex items-center justify-between mb-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#DCFCE7]">
-          <Icon className="h-5 w-5 text-[#15803D]" />
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D7E0D4]">
+          <Icon className="h-5 w-5 text-[#425C49]" />
         </div>
         {badgeText && (
           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badgeClass}`}>
@@ -62,10 +64,14 @@ function KPICard({ icon: Icon, label, value, badgeText, badgeClass }) {
           </span>
         )}
       </div>
-      <p className="text-2xl sm:text-3xl font-display font-extrabold text-[#143322]">
-        {value}
-      </p>
-      <p className="text-xs font-medium text-[#475569] mt-1">{label}</p>
+      {loading ? (
+        <div className="h-8 w-20 rounded-xl bg-[#E6E2D8]/80 animate-pulse" />
+      ) : (
+        <p className="text-2xl sm:text-3xl font-display font-extrabold text-[#242723]">
+          {value}
+        </p>
+      )}
+      <p className="text-xs font-medium text-[#5F645D] mt-1">{label}</p>
     </div>
   );
 }
@@ -75,13 +81,13 @@ function PriorityBadges({ complaint }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {count > 1 && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900 whitespace-nowrap">
-          <Flame className="h-3 w-3 text-amber-600" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-[#92400E] whitespace-nowrap">
+          <Flame className="h-3 w-3 text-[#CC6F42]" />
           {count}x Reported
         </span>
       )}
       {complaint.is_sla_breached && (
-        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2.5 py-0.5 text-[10px] font-bold text-rose-800 whitespace-nowrap">
           <AlertOctagon className="h-3 w-3 text-rose-600" />
           SLA Overdue
         </span>
@@ -95,6 +101,7 @@ function PriorityBadges({ complaint }) {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function AdminLoginCard({ onSuccess }) {
+  const toast = useToast();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -104,18 +111,23 @@ function AdminLoginCard({ onSuccess }) {
     setUsername("admin");
     setPassword("SwachhAdmin@2026");
     setError(null);
+    toast.info("Demo officer credentials filled.");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {
       const data = await adminLogin(username.trim(), password);
       setAuthToken(data.access_token);
+      toast.success(`Signed in as ${username.trim()}`);
       onSuccess(data.access_token, username.trim());
     } catch (err) {
-      setError(err.message || "Invalid officer credentials");
+      const msg = err.message || "Invalid officer credentials";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -127,23 +139,23 @@ function AdminLoginCard({ onSuccess }) {
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
-        className="mx-auto max-w-md bg-white rounded-2xl border border-[#E2E8F0] shadow-lg p-7 sm:p-9"
+        className="mx-auto max-w-md warm-card rounded-3xl shadow-xl p-7 sm:p-9"
       >
         <div className="flex flex-col items-center text-center mb-7">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#DCFCE7] mb-4">
-            <ShieldCheck className="h-7 w-7 text-[#15803D]" />
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#D7E0D4] mb-4">
+            <ShieldCheck className="h-7 w-7 text-[#425C49]" />
           </div>
-          <h1 className="text-2xl font-display font-extrabold text-[#143322]">
+          <h1 className="text-2xl font-display font-extrabold text-[#242723]">
             Admin Command Center
           </h1>
-          <p className="text-sm text-[#475569] mt-1">
-            Municipal Officer Portal — Sign in to verify &amp; resolve civic issues
+          <p className="text-sm text-[#5F645D] mt-1">
+            Municipal Officer Portal — Verify &amp; resolve civic issues
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#475569] mb-1">
+            <label className="block text-xs font-semibold text-[#5F645D] mb-1">
               Officer Username
             </label>
             <input
@@ -152,12 +164,12 @@ function AdminLoginCard({ onSuccess }) {
               onChange={(e) => setUsername(e.target.value)}
               required
               placeholder="Enter officer username"
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-4 py-2.5 text-sm text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30 focus:border-[#15803D]"
+              className="w-full rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] px-4 py-2.5 text-sm text-[#242723] focus:outline-none focus:ring-2 focus:ring-[#425C49]/25 focus:border-[#425C49]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#475569] mb-1">
+            <label className="block text-xs font-semibold text-[#5F645D] mb-1">
               Password
             </label>
             <input
@@ -166,12 +178,12 @@ function AdminLoginCard({ onSuccess }) {
               onChange={(e) => setPassword(e.target.value)}
               required
               placeholder="Enter password"
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-4 py-2.5 text-sm text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30 focus:border-[#15803D]"
+              className="w-full rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] px-4 py-2.5 text-sm text-[#242723] focus:outline-none focus:ring-2 focus:ring-[#425C49]/25 focus:border-[#425C49]"
             />
           </div>
 
           {error && (
-            <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+            <div className="flex items-center gap-2 rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-800">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               {error}
             </div>
@@ -180,7 +192,7 @@ function AdminLoginCard({ onSuccess }) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-semibold py-3 text-sm shadow-lg shadow-[#15803D]/20 disabled:opacity-60 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 rounded-full bg-[#E08355] hover:bg-[#CC6F42] text-white font-semibold py-3 text-sm shadow-md disabled:opacity-60 transition-colors cursor-pointer"
           >
             {loading ? (
               <>
@@ -198,7 +210,7 @@ function AdminLoginCard({ onSuccess }) {
           <button
             type="button"
             onClick={handleDemoFill}
-            className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] hover:bg-[#DCFCE7] text-[#15803D] font-semibold py-2.5 text-xs transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 rounded-full border border-[#E6E2D8] bg-[#F5F3EE] hover:bg-[#D7E0D4] text-[#425C49] font-semibold py-2.5 text-xs transition-colors cursor-pointer"
           >
             <Sparkles className="h-3.5 w-3.5" />
             Demo Officer Login (Quick-Fill)
@@ -210,15 +222,17 @@ function AdminLoginCard({ onSuccess }) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   SLIDE-OVER RESOLUTION DRAWER
+   SLIDE-OVER RESOLUTION DRAWER (with Click-to-Zoom + Friendly Resolve Confirm)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
+function ResolutionDrawer({ complaint, token, onClose, onUpdated, onZoomImage }) {
+  const toast = useToast();
   const [status, setStatus] = useState(complaint?.status || "Pending");
   const [adminNotes, setAdminNotes] = useState(complaint?.admin_notes || "");
   const [afterFile, setAfterFile] = useState(null);
   const [afterPreview, setAfterPreview] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [confirmResolveNoPhoto, setConfirmResolveNoPhoto] = useState(false);
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const afterInputRef = useRef();
@@ -229,6 +243,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
       setAdminNotes(complaint.admin_notes || "");
       setAfterFile(null);
       setAfterPreview(null);
+      setConfirmResolveNoPhoto(false);
       setError(null);
     }
   }, [complaint]);
@@ -237,10 +252,11 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
 
   const handleAfterFile = async (file) => {
     if (!file) return;
+    setConfirmResolveNoPhoto(false);
     try {
       const compressed = await imageCompression(file, {
-        maxSizeMB: 1,
-        maxWidthOrHeight: 1920,
+        maxSizeMB: 1.2,
+        maxWidthOrHeight: 1400,
         useWebWorker: true,
       });
       setAfterFile(compressed);
@@ -249,11 +265,11 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
     } catch {
       setAfterFile(file);
       setAfterPreview(URL.createObjectURL(file));
+      setStatus("Resolved");
     }
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const executeSave = async () => {
     setSaving(true);
     setError(null);
     try {
@@ -266,13 +282,27 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
         },
         token
       );
+      toast.success(`${updated.tracking_id} updated to ${updated.status}`);
       onUpdated(updated);
       onClose();
     } catch (err) {
-      setError(err.message || "Failed to update complaint");
+      const msg = err.message || "Failed to update complaint";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    const hasAfterPhoto = Boolean(afterFile || complaint.after_image_url);
+    if (status === "Resolved" && !hasAfterPhoto && !confirmResolveNoPhoto) {
+      setConfirmResolveNoPhoto(true);
+      return;
+    }
+    await executeSave();
   };
 
   const confPct =
@@ -282,37 +312,34 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex justify-end no-print">
-        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 bg-[#143322]/30 backdrop-blur-xs"
+          className="fixed inset-0 bg-[#242723]/35 backdrop-blur-xs"
         />
 
-        {/* Drawer Panel */}
         <motion.aside
           initial={{ x: "100%" }}
           animate={{ x: 0 }}
           exit={{ x: "100%" }}
           transition={{ type: "spring", damping: 28, stiffness: 280 }}
-          className="relative z-10 w-full max-w-lg bg-white h-full overflow-y-auto shadow-2xl border-l border-[#E2E8F0] flex flex-col"
+          className="relative z-10 w-full max-w-lg bg-[#FCFBF8] h-full overflow-y-auto shadow-2xl border-l border-[#E6E2D8] flex flex-col"
         >
-          {/* Sticky Header */}
-          <div className="sticky top-0 z-20 flex items-center justify-between bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-6 py-4">
+          <div className="sticky top-0 z-20 flex items-center justify-between bg-[#FCFBF8]/95 backdrop-blur-md border-b border-[#E6E2D8] px-6 py-4">
             <div>
-              <p className="text-xs font-semibold text-[#475569] uppercase tracking-wider">
+              <p className="text-[11px] font-semibold text-[#5F645D] uppercase tracking-wider">
                 Issue Inspection
               </p>
-              <h2 className="text-lg font-display font-extrabold text-[#143322]">
+              <h2 className="text-lg font-display font-extrabold text-[#242723]">
                 {complaint.tracking_id}
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-[#E2E8F0] p-2 text-[#475569] hover:bg-[#F7F9F4] cursor-pointer"
+              className="rounded-full border border-[#E6E2D8] p-2 text-[#5F645D] hover:bg-[#F5F3EE] cursor-pointer"
               aria-label="Close drawer"
             >
               <X className="h-5 w-5" />
@@ -320,27 +347,43 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
           </div>
 
           <form onSubmit={handleSave} className="p-6 space-y-6 flex-1">
-            {/* Badges */}
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={complaint.status} />
               <span className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide ${sevClass}`}>
                 {complaint.severity || "Medium"} Severity
               </span>
-              <span className="rounded-full bg-[#DCFCE7] text-[#15803D] px-3 py-1 text-xs font-semibold">
+              <span className="rounded-full bg-[#D7E0D4] text-[#242723] px-3 py-1 text-xs font-semibold">
                 {complaint.category} · AI {confPct}
               </span>
-              <span className="rounded-full bg-[#F7F9F4] border border-[#E2E8F0] text-[#475569] px-3 py-1 text-xs font-semibold inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5 text-[#15803D]" />
+              <span className="rounded-full bg-[#F5F3EE] border border-[#E6E2D8] text-[#5F645D] px-3 py-1 text-xs font-semibold inline-flex items-center gap-1">
+                <Users className="h-3.5 w-3.5 text-[#425C49]" />
                 {complaint.report_count ?? 1} report(s)
               </span>
               <PriorityBadges complaint={complaint} />
             </div>
 
-            {/* Citizen Photo + AI Bounding Boxes */}
+            {/* Citizen Photo + AI Bounding Boxes + Zoom */}
             <div>
-              <p className="text-xs font-semibold text-[#475569] uppercase tracking-wide mb-2">
-                Original Citizen Photo (AI Bounding Boxes)
-              </p>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold text-[#5F645D] uppercase tracking-wider">
+                  Citizen Photo (AI Bounding Boxes)
+                </p>
+                {complaint.image_url && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onZoomImage({
+                        src: resolveMediaUrl(complaint.image_url),
+                        title: `${complaint.tracking_id} — Citizen Photo`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F3EE] border border-[#E6E2D8] px-2.5 py-1 text-[11px] font-semibold text-[#425C49] hover:bg-[#D7E0D4] cursor-pointer"
+                  >
+                    <ZoomIn className="h-3 w-3" />
+                    Zoom
+                  </button>
+                )}
+              </div>
               {complaint.image_url ? (
                 <BoundingBoxOverlay
                   src={complaint.image_url}
@@ -349,56 +392,59 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
                   className="max-h-64"
                 />
               ) : (
-                <div className="rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] p-6 text-center text-xs text-[#475569]">
+                <div className="rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] p-6 text-center text-xs text-[#5F645D]">
                   No citizen image attached.
                 </div>
               )}
             </div>
 
             {/* Metadata Grid */}
-            <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#F7F9F4] border border-[#E2E8F0] p-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F5F3EE] border border-[#E6E2D8] p-4 text-xs">
               <div>
-                <p className="text-[#475569] font-medium">Reporter</p>
-                <p className="font-semibold text-[#143322] mt-0.5">
+                <p className="text-[#5F645D] font-medium">Reporter</p>
+                <p className="font-semibold text-[#242723] mt-0.5">
                   {complaint.reporter_name}
                   {complaint.reporter_phone ? ` (${complaint.reporter_phone})` : ""}
                 </p>
               </div>
               <div>
-                <p className="text-[#475569] font-medium">Ward</p>
-                <p className="font-semibold text-[#143322] mt-0.5">
+                <p className="text-[#5F645D] font-medium">Ward</p>
+                <p className="font-semibold text-[#242723] mt-0.5">
                   {complaint.ward || "Not specified"}
                 </p>
               </div>
               <div className="col-span-2">
-                <p className="text-[#475569] font-medium">GPS Coordinates</p>
-                <p className="font-mono font-semibold text-[#143322] mt-0.5">
+                <p className="text-[#5F645D] font-medium">GPS Coordinates</p>
+                <p className="font-mono font-semibold text-[#242723] mt-0.5">
                   {Number(complaint.latitude).toFixed(6)}, {Number(complaint.longitude).toFixed(6)}
                 </p>
               </div>
               {complaint.address && (
                 <div className="col-span-2">
-                  <p className="text-[#475569] font-medium">Address</p>
-                  <p className="font-semibold text-[#143322] mt-0.5">{complaint.address}</p>
+                  <p className="text-[#5F645D] font-medium">Address</p>
+                  <p className="font-semibold text-[#242723] mt-0.5">{complaint.address}</p>
                 </div>
               )}
               {complaint.landmark_notes && (
                 <div className="col-span-2">
-                  <p className="text-[#475569] font-medium">Landmark / Citizen Notes</p>
-                  <p className="text-[#143322] mt-0.5">{complaint.landmark_notes}</p>
+                  <p className="text-[#5F645D] font-medium">Landmark / Citizen Notes</p>
+                  <p className="text-[#242723] mt-0.5">{complaint.landmark_notes}</p>
                 </div>
               )}
             </div>
 
             {/* Status Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#475569] mb-1.5">
+              <label className="block text-xs font-semibold text-[#5F645D] mb-1.5">
                 Update Resolution Status
               </label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-4 py-2.5 text-sm font-medium text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30 focus:border-[#15803D]"
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setConfirmResolveNoPhoto(false);
+                }}
+                className="w-full rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] px-4 py-2.5 text-sm font-medium text-[#242723] focus:outline-none focus:ring-2 focus:ring-[#425C49]/25 focus:border-[#425C49]"
               >
                 <option value="Pending">Pending</option>
                 <option value="In Progress">In Progress</option>
@@ -409,7 +455,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
 
             {/* Admin Notes */}
             <div>
-              <label className="block text-xs font-semibold text-[#475569] mb-1.5">
+              <label className="block text-xs font-semibold text-[#5F645D] mb-1.5">
                 Municipal Officer Notes
               </label>
               <textarea
@@ -417,15 +463,32 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
                 value={adminNotes}
                 onChange={(e) => setAdminNotes(e.target.value)}
                 placeholder="e.g., Field crew dispatched, pothole patched & surface leveled."
-                className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-4 py-2.5 text-sm text-[#143322] placeholder:text-[#475569]/50 focus:outline-none focus:ring-2 focus:ring-[#15803D]/30 focus:border-[#15803D] resize-none"
+                className="w-full rounded-2xl border border-[#E6E2D8] bg-[#F5F3EE] px-4 py-2.5 text-sm text-[#242723] placeholder:text-[#5F645D]/50 focus:outline-none focus:ring-2 focus:ring-[#425C49]/25 focus:border-[#425C49] resize-none"
               />
             </div>
 
             {/* Upload After-Resolution Photo Dropzone */}
             <div>
-              <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-                Upload After-Resolution Photo (Proof of Cleanup)
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-[#5F645D]">
+                  After-Resolution Photo (Proof of Cleanup)
+                </label>
+                {(afterPreview || complaint.after_image_url) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onZoomImage({
+                        src: afterPreview || resolveMediaUrl(complaint.after_image_url),
+                        title: `${complaint.tracking_id} — After Cleanup Proof`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F3EE] border border-[#E6E2D8] px-2.5 py-0.5 text-[11px] font-semibold text-[#425C49] hover:bg-[#D7E0D4] cursor-pointer"
+                  >
+                    <ZoomIn className="h-3 w-3" />
+                    Zoom
+                  </button>
+                )}
+              </div>
               <div
                 onClick={() => afterInputRef.current?.click()}
                 onDragOver={(e) => {
@@ -438,10 +501,10 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
                   setDragOver(false);
                   handleAfterFile(e.dataTransfer.files?.[0]);
                 }}
-                className={`rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition-colors ${
+                className={`rounded-2xl border-2 border-dashed p-5 text-center cursor-pointer transition-colors ${
                   dragOver
-                    ? "border-[#15803D] bg-[#DCFCE7]/50"
-                    : "border-[#E2E8F0] hover:border-[#15803D]/60 hover:bg-[#DCFCE7]/20"
+                    ? "border-[#425C49] bg-[#D7E0D4]/45"
+                    : "border-[#C5D0C2] bg-[#F5F3EE]/60 hover:border-[#425C49] hover:bg-[#D7E0D4]/25"
                 }`}
               >
                 {afterPreview || complaint.after_image_url ? (
@@ -449,18 +512,20 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
                     <img
                       src={afterPreview || resolveMediaUrl(complaint.after_image_url)}
                       alt="After resolution proof"
-                      className="max-h-48 w-full object-cover rounded-lg border border-[#E2E8F0]"
+                      className="max-h-48 w-full object-cover rounded-xl border border-[#E6E2D8]"
                     />
-                    <p className="text-xs font-medium text-[#15803D]">
-                      {afterPreview ? "New cleanup photo ready to upload" : "Existing resolution proof (click to replace)"}
+                    <p className="text-xs font-semibold text-[#425C49]">
+                      {afterPreview
+                        ? "New cleanup photo ready to upload"
+                        : "Existing resolution proof (click to replace)"}
                     </p>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-2 py-2">
-                    <Upload className="h-7 w-7 text-[#15803D]/70" />
-                    <p className="text-xs font-medium text-[#475569]">
+                    <Upload className="h-7 w-7 text-[#425C49]" />
+                    <p className="text-xs font-medium text-[#5F645D]">
                       Drag &amp; drop after-cleanup photo, or{" "}
-                      <span className="text-[#15803D] underline">browse</span>
+                      <span className="text-[#425C49] font-semibold underline">browse</span>
                     </p>
                   </div>
                 )}
@@ -474,8 +539,38 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
               </div>
             </div>
 
+            {/* Friendly confirmation if Resolved without after-photo */}
+            {confirmResolveNoPhoto && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 space-y-3 text-xs text-amber-900">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    You are marking this issue <strong>Resolved</strong> without an After-Resolution
+                    cleanup photo. Citizens appreciate visual proof—would you like to upload one first?
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => afterInputRef.current?.click()}
+                    className="rounded-full bg-[#425C49] hover:bg-[#354C3B] text-white px-4 py-1.5 font-semibold cursor-pointer"
+                  >
+                    Upload Photo First
+                  </button>
+                  <button
+                    type="button"
+                    onClick={executeSave}
+                    disabled={saving}
+                    className="rounded-full border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-4 py-1.5 font-semibold cursor-pointer"
+                  >
+                    Confirm Resolve Anyway
+                  </button>
+                </div>
+              </div>
+            )}
+
             {error && (
-              <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-700">
+              <div className="flex items-center gap-2 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-800">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 {error}
               </div>
@@ -485,7 +580,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white font-semibold py-3 text-sm shadow-lg shadow-[#15803D]/20 disabled:opacity-60 transition-colors cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-2 rounded-full bg-[#E08355] hover:bg-[#CC6F42] text-white font-semibold py-3 text-sm shadow-md disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {saving ? (
                   <>
@@ -502,7 +597,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F7F9F4] text-[#475569] font-semibold px-4 py-3 text-sm transition-colors cursor-pointer"
+                className="rounded-full border border-[#E6E2D8] bg-white hover:bg-[#F5F3EE] text-[#5F645D] font-semibold px-5 py-3 text-sm transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -519,6 +614,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 export default function Admin() {
+  const toast = useToast();
   const [token, setToken] = useState(() => getAuthToken());
   const [officer, setOfficer] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(Boolean(getAuthToken()));
@@ -526,19 +622,17 @@ export default function Admin() {
   const [complaints, setComplaints] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [seedingDemo, setSeedingDemo] = useState(false);
-  const [demoFeedback, setDemoFeedback] = useState(null);
-  const [exportError, setExportError] = useState(null);
+  const [zoomImage, setZoomImage] = useState(null);
 
-  // Filters
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [wardFilter, setWardFilter] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Selected complaint for slide-over drawer
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
   useEffect(() => {
@@ -558,6 +652,7 @@ export default function Admin() {
 
   const loadDashboardData = useCallback(async () => {
     setLoadingData(true);
+    setLoadError(null);
     try {
       const [list, summary] = await Promise.all([
         fetchComplaints(overdueOnly ? { overdue_only: true } : {}),
@@ -566,7 +661,7 @@ export default function Admin() {
       setComplaints(list);
       setAnalytics(summary);
     } catch (err) {
-      console.error("Dashboard load failed:", err);
+      setLoadError(err.message || "Failed to load municipal dashboard");
     } finally {
       setLoadingData(false);
     }
@@ -582,6 +677,7 @@ export default function Admin() {
     clearAuthToken();
     setToken(null);
     setOfficer(null);
+    toast.info("Signed out of Admin Command Center.");
   };
 
   const handleUpdatedComplaint = (updated) => {
@@ -592,8 +688,8 @@ export default function Admin() {
   };
 
   const handleExportCsv = async () => {
+    if (exportingCsv) return;
     setExportingCsv(true);
-    setExportError(null);
     try {
       await exportComplaintsCsv(
         {
@@ -604,8 +700,9 @@ export default function Admin() {
         },
         token
       );
+      toast.success("Municipal CSV report downloaded!");
     } catch (err) {
-      setExportError(err.message || "CSV export failed");
+      toast.error(err.message || "CSV export failed");
     } finally {
       setExportingCsv(false);
     }
@@ -616,15 +713,14 @@ export default function Admin() {
   };
 
   const handleSeedDemo = async () => {
+    if (seedingDemo) return;
     setSeedingDemo(true);
-    setExportError(null);
-    setDemoFeedback(null);
     try {
       const res = await seedDemoComplaints(token);
-      setDemoFeedback(res.message || `Loaded ${res.inserted} demo complaint(s).`);
+      toast.success(res.message || "Demo civic issues loaded!");
       await loadDashboardData();
     } catch (err) {
-      setExportError(err.message || "Failed to load demo data");
+      toast.error(err.message || "Failed to load demo data");
     } finally {
       setSeedingDemo(false);
     }
@@ -658,7 +754,7 @@ export default function Admin() {
   if (checkingAuth) {
     return (
       <div className="py-24 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 text-[#15803D] animate-spin" />
+        <Loader2 className="h-8 w-8 text-[#425C49] animate-spin" />
       </div>
     );
   }
@@ -677,14 +773,14 @@ export default function Admin() {
   return (
     <section className="py-8 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Printable Municipal Summary Header (only visible on print / PDF) */}
-        <div className="hidden print-only border-b-2 border-[#15803D] pb-4 mb-4">
+        {/* Printable Municipal Summary Header */}
+        <div className="hidden print-only border-b-2 border-[#425C49] pb-4 mb-4">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-display font-extrabold text-[#143322]">
+              <h1 className="text-2xl font-display font-extrabold text-[#242723]">
                 SwachhCheck — Municipal Civic Action Report
               </h1>
-              <p className="text-xs text-[#475569] mt-1">
+              <p className="text-xs text-[#5F645D] mt-1">
                 Generated by Officer: {officer} ·{" "}
                 {new Date().toLocaleString("en-IN", {
                   dateStyle: "medium",
@@ -692,13 +788,13 @@ export default function Admin() {
                 })}
               </p>
             </div>
-            <div className="text-right text-xs text-[#475569]">
+            <div className="text-right text-xs text-[#5F645D]">
               <p>
                 Filters: {statusFilter || "All Statuses"} · {categoryFilter || "All Categories"} ·{" "}
                 {wardFilter || "All Wards"}
                 {overdueOnly ? " · SLA Overdue Only" : ""}
               </p>
-              <p className="font-semibold text-[#143322] mt-0.5">
+              <p className="font-semibold text-[#242723] mt-0.5">
                 Showing {filteredComplaints.length} complaint(s)
               </p>
             </div>
@@ -708,14 +804,14 @@ export default function Admin() {
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 no-print">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#DCFCE7] px-3 py-1 text-xs font-semibold text-[#15803D] mb-2">
-              <ShieldCheck className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#D7E0D4] px-3.5 py-1 text-xs font-semibold text-[#242723] mb-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#425C49]" />
               Municipal Officer: {officer}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-[#143322]">
+            <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-[#242723]">
               Admin Command Center
             </h1>
-            <p className="text-sm text-[#475569] mt-0.5">
+            <p className="text-sm text-[#5F645D] mt-0.5">
               Live civic damage GIS map, SLA escalation queue &amp; municipal analytics
             </p>
           </div>
@@ -725,21 +821,39 @@ export default function Admin() {
               type="button"
               onClick={loadDashboardData}
               disabled={loadingData}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F7F9F4] px-4 py-2.5 text-xs font-semibold text-[#143322] shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-full border border-[#E6E2D8] bg-[#FCFBF8] hover:bg-[#D7E0D4]/50 px-4 py-2 text-xs font-semibold text-[#242723] shadow-xs transition-colors cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#15803D] ${loadingData ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-[#425C49] ${loadingData ? "animate-spin" : ""}`} />
               Refresh
             </button>
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-red-50 hover:text-red-700 hover:border-red-200 px-4 py-2.5 text-xs font-semibold text-[#475569] shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-full border border-[#E6E2D8] bg-[#FCFBF8] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 px-4 py-2 text-xs font-semibold text-[#5F645D] shadow-xs transition-colors cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign Out
             </button>
           </div>
         </div>
+
+        {/* Load Error Banner with Inline Retry */}
+        {loadError && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-rose-50 border border-rose-200 px-5 py-3.5 text-sm text-rose-800 no-print">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {loadError}
+            </span>
+            <button
+              type="button"
+              onClick={loadDashboardData}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white border border-rose-200 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Top KPI Row */}
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -749,6 +863,7 @@ export default function Admin() {
             value={analytics?.total_complaints ?? complaints.length}
             badgeText={`${analytics?.high_severity ?? 0} High Severity`}
             badgeClass="bg-[#FEE2E2] text-[#991B1B]"
+            loading={loadingData && !analytics}
           />
           <KPICard
             icon={Clock}
@@ -764,13 +879,15 @@ export default function Admin() {
                 ? "bg-rose-100 text-rose-800"
                 : "bg-[#FEF3C7] text-[#92400E]"
             }
+            loading={loadingData && !analytics}
           />
           <KPICard
             icon={Wrench}
             label="In Progress"
             value={analytics?.in_progress ?? 0}
             badgeText="Field Active"
-            badgeClass="bg-[#DBEAFE] text-[#1E40AF]"
+            badgeClass="bg-[#E2E8F0] text-[#334155]"
+            loading={loadingData && !analytics}
           />
           <KPICard
             icon={CheckCircle2}
@@ -781,11 +898,12 @@ export default function Admin() {
                 ? `Avg ${analytics.avg_resolution_hours}h`
                 : `${analytics?.resolved ?? 0} Resolved`
             }
-            badgeClass="bg-[#DCFCE7] text-[#166534]"
+            badgeClass="bg-[#D7E0D4] text-[#2E4735]"
+            loading={loadingData && !analytics}
           />
         </div>
 
-        {/* Visual Analytics Charts (Category Distribution & Ward Resolution Progress) */}
+        {/* Visual Analytics Charts */}
         <AnalyticsCharts
           categoryBreakdown={analytics?.category_breakdown || []}
           wardResolutionBreakdown={analytics?.ward_resolution_breakdown || []}
@@ -794,30 +912,31 @@ export default function Admin() {
         />
 
         {/* Interactive Live Map Card */}
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-5 sm:p-6 space-y-4 no-print">
+        <div className="warm-card rounded-3xl p-5 sm:p-6 space-y-4 no-print">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-display font-bold text-[#143322] flex items-center gap-2">
-                <MapPin className="h-5 w-5 text-[#15803D]" />
+              <h2 className="text-lg font-display font-bold text-[#242723] flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D7E0D4]">
+                  <MapPin className="h-4 w-4 text-[#425C49]" />
+                </span>
                 Interactive Live Complaint Map
               </h2>
-              <p className="text-xs text-[#475569] mt-0.5">
+              <p className="text-xs text-[#5F645D] mt-1">
                 Click any pin to inspect AI detection details and open resolution controls
               </p>
             </div>
 
-            {/* Pin Color Legend */}
-            <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-[#475569]">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-[#5F645D]">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" />
-                Pending / High Severity
+                <span className="h-2.5 w-2.5 rounded-full bg-[#E08355]" />
+                Pending / Priority
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" />
                 In Progress
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#15803D]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-[#425C49]" />
                 Resolved
               </span>
             </div>
@@ -829,12 +948,14 @@ export default function Admin() {
           />
         </div>
 
-        {/* Filterable Complaint Queue Table + Export Toolbar */}
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden print-surface">
-          <div className="p-5 sm:p-6 border-b border-[#E2E8F0] space-y-4 no-print">
+        {/* Filterable Complaint Queue Table + Municipal Export & Demo Toolbar */}
+        <div className="warm-card rounded-3xl overflow-hidden print-surface">
+          <div className="p-5 sm:p-6 border-b border-[#E6E2D8] space-y-4 no-print">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="text-lg font-display font-bold text-[#143322] flex items-center gap-2">
-                <Filter className="h-5 w-5 text-[#15803D]" />
+              <h2 className="text-lg font-display font-bold text-[#242723] flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#D7E0D4]">
+                  <Filter className="h-4 w-4 text-[#425C49]" />
+                </span>
                 Complaint Queue ({filteredComplaints.length})
               </h2>
 
@@ -844,12 +965,12 @@ export default function Admin() {
                   type="button"
                   onClick={handleSeedDemo}
                   disabled={seedingDemo}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] hover:bg-[#DCFCE7] hover:border-[#15803D]/30 text-[#143322] px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E6E2D8] bg-[#F5F3EE] hover:bg-[#D7E0D4] text-[#425C49] px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {seedingDemo ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#15803D]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Database className="h-3.5 w-3.5 text-[#15803D]" />
+                    <Database className="h-3.5 w-3.5" />
                   )}
                   Load Demo Data
                 </button>
@@ -857,7 +978,7 @@ export default function Admin() {
                   type="button"
                   onClick={handleExportCsv}
                   disabled={exportingCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white px-4 py-2 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E08355] hover:bg-[#CC6F42] text-white px-4 py-2 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   {exportingCsv ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -869,55 +990,30 @@ export default function Admin() {
                 <button
                   type="button"
                   onClick={handlePrintPdf}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#DCFCE7] hover:border-[#15803D]/30 text-[#143322] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E6E2D8] bg-[#FCFBF8] hover:bg-[#D7E0D4]/60 text-[#242723] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <Printer className="h-3.5 w-3.5 text-[#15803D]" />
+                  <Printer className="h-3.5 w-3.5 text-[#425C49]" />
                   Print / Save PDF
                 </button>
               </div>
             </div>
 
-            {demoFeedback && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#DCFCE7]/60 border border-[#15803D]/25 px-3.5 py-2 text-xs font-medium text-[#143322]">
-                <span className="inline-flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#15803D] shrink-0" />
-                  {demoFeedback}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setDemoFeedback(null)}
-                  className="text-[#475569] hover:text-[#143322] cursor-pointer"
-                  aria-label="Dismiss"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-
-            {exportError && (
-              <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-medium text-red-700">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                {exportError}
-              </div>
-            )}
-
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Search */}
               <div className="relative flex-1 min-w-[180px] max-w-xs">
-                <Search className="h-3.5 w-3.5 text-[#475569] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="h-3.5 w-3.5 text-[#5F645D] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search ID, address..."
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] pl-8 pr-3 py-2 text-xs text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30"
+                  className="w-full rounded-full border border-[#E6E2D8] bg-[#F5F3EE] pl-9 pr-3.5 py-2 text-xs text-[#242723] focus:outline-none focus:ring-2 focus:ring-[#425C49]/25"
                 />
               </div>
 
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-3 py-2 text-xs font-medium text-[#143322]"
+                className="rounded-full border border-[#E6E2D8] bg-[#F5F3EE] px-3.5 py-2 text-xs font-medium text-[#242723]"
               >
                 <option value="">All Statuses</option>
                 <option value="Pending">Pending</option>
@@ -929,7 +1025,7 @@ export default function Admin() {
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-3 py-2 text-xs font-medium text-[#143322]"
+                className="rounded-full border border-[#E6E2D8] bg-[#F5F3EE] px-3.5 py-2 text-xs font-medium text-[#242723]"
               >
                 <option value="">All Categories</option>
                 {uniqueCategories.map((cat) => (
@@ -942,7 +1038,7 @@ export default function Admin() {
               <select
                 value={wardFilter}
                 onChange={(e) => setWardFilter(e.target.value)}
-                className="rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] px-3 py-2 text-xs font-medium text-[#143322]"
+                className="rounded-full border border-[#E6E2D8] bg-[#F5F3EE] px-3.5 py-2 text-xs font-medium text-[#242723]"
               >
                 <option value="">All Wards</option>
                 {uniqueWards.map((w) => (
@@ -955,10 +1051,10 @@ export default function Admin() {
               <button
                 type="button"
                 onClick={() => setOverdueOnly((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
                   overdueOnly
                     ? "bg-rose-600 text-white border-rose-600"
-                    : "bg-[#F7F9F4] text-[#475569] border-[#E2E8F0] hover:bg-rose-50 hover:text-rose-700"
+                    : "bg-[#F5F3EE] text-[#5F645D] border-[#E6E2D8] hover:bg-rose-50 hover:text-rose-700"
                 }`}
               >
                 <AlertOctagon className="h-3.5 w-3.5" />
@@ -970,7 +1066,7 @@ export default function Admin() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#F7F9F4] border-b border-[#E2E8F0] text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+                <tr className="bg-[#F5F3EE] border-b border-[#E6E2D8] text-[11px] font-semibold uppercase tracking-wider text-[#5F645D]">
                   <th className="py-3.5 px-5">Tracking ID</th>
                   <th className="py-3.5 px-4">Issue</th>
                   <th className="py-3.5 px-4">Location / Ward</th>
@@ -981,83 +1077,89 @@ export default function Admin() {
                   <th className="py-3.5 px-5 text-right no-print">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E2E8F0] text-sm">
-                {filteredComplaints.map((c) => {
-                  const sevClass = SEVERITY_BADGE[c.severity] || SEVERITY_BADGE.Medium;
-                  const confPct =
-                    c.confidence != null ? `${Math.round(c.confidence * 100)}%` : "—";
-                  return (
-                    <tr
-                      key={c.id}
-                      onClick={() => setSelectedComplaint(c)}
-                      className="hover:bg-[#F7F9F4]/80 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3.5 px-5 font-mono text-xs font-bold text-[#143322] whitespace-nowrap">
-                        {c.tracking_id}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-3">
-                          {c.image_url && (
-                            <img
-                              src={resolveMediaUrl(c.image_url)}
-                              alt={c.category}
-                              className="h-9 w-9 rounded-lg object-cover border border-[#E2E8F0] shrink-0 no-print"
-                            />
-                          )}
-                          <div>
-                            <p className="font-semibold text-[#143322] text-xs sm:text-sm">
-                              {c.category}
-                            </p>
-                            <p className="text-[11px] text-[#475569]">
-                              {c.reporter_name}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs text-[#475569] max-w-[200px] truncate">
-                        {c.ward ? <span className="font-semibold text-[#143322]">{c.ward}</span> : null}
-                        {c.ward && c.address ? " · " : ""}
-                        {c.address || `${Number(c.latitude).toFixed(4)}, ${Number(c.longitude).toFixed(4)}`}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex flex-col gap-1 items-start">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sevClass}`}>
-                            {c.severity || "Medium"}
-                          </span>
-                          <PriorityBadges complaint={c} />
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-semibold text-[#143322]">
-                        {confPct}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs font-semibold text-[#143322]">
-                        {c.report_count ?? 1}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <StatusBadge status={c.status} />
-                      </td>
-                      <td className="py-3.5 px-5 text-right no-print">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedComplaint(c);
-                          }}
-                          className="rounded-lg bg-[#DCFCE7] hover:bg-[#15803D] text-[#15803D] hover:text-white px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
+              <tbody className="divide-y divide-[#E6E2D8] text-sm">
+                {loadingData && complaints.length === 0
+                  ? [1, 2, 3, 4].map((row) => (
+                      <tr key={row} className="animate-pulse">
+                        <td colSpan={8} className="py-4 px-5">
+                          <div className="h-6 w-full rounded-xl bg-[#E6E2D8]/60" />
+                        </td>
+                      </tr>
+                    ))
+                  : filteredComplaints.map((c) => {
+                      const sevClass = SEVERITY_BADGE[c.severity] || SEVERITY_BADGE.Medium;
+                      const confPct =
+                        c.confidence != null ? `${Math.round(c.confidence * 100)}%` : "—";
+                      return (
+                        <tr
+                          key={c.id}
+                          onClick={() => setSelectedComplaint(c)}
+                          className="hover:bg-[#F5F3EE]/80 transition-colors cursor-pointer"
                         >
-                          Manage
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                          <td className="py-3.5 px-5 font-mono text-xs font-bold text-[#242723] whitespace-nowrap">
+                            {c.tracking_id}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-3">
+                              {c.image_url && (
+                                <img
+                                  src={resolveMediaUrl(c.image_url)}
+                                  alt={c.category}
+                                  className="h-9 w-9 rounded-xl object-cover border border-[#E6E2D8] shrink-0 no-print"
+                                />
+                              )}
+                              <div>
+                                <p className="font-semibold text-[#242723] text-xs sm:text-sm">
+                                  {c.category}
+                                </p>
+                                <p className="text-[11px] text-[#5F645D]">
+                                  {c.reporter_name}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs text-[#5F645D] max-w-[200px] truncate">
+                            {c.ward ? <span className="font-semibold text-[#242723]">{c.ward}</span> : null}
+                            {c.ward && c.address ? " · " : ""}
+                            {c.address || `${Number(c.latitude).toFixed(4)}, ${Number(c.longitude).toFixed(4)}`}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="flex flex-col gap-1 items-start">
+                              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sevClass}`}>
+                                {c.severity || "Medium"}
+                              </span>
+                              <PriorityBadges complaint={c} />
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs font-semibold text-[#242723]">
+                            {confPct}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs font-semibold text-[#242723]">
+                            {c.report_count ?? 1}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <StatusBadge status={c.status} />
+                          </td>
+                          <td className="py-3.5 px-5 text-right no-print">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedComplaint(c);
+                              }}
+                              className="rounded-full bg-[#D7E0D4] hover:bg-[#425C49] text-[#242723] hover:text-white px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              Manage
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
 
-                {filteredComplaints.length === 0 && (
+                {!loadingData && filteredComplaints.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-sm text-[#475569]">
-                      {loadingData
-                        ? "Loading municipal complaint queue…"
-                        : "No complaints found matching your filters."}
+                    <td colSpan={8} className="py-12 text-center text-sm text-[#5F645D]">
+                      No complaints found. Click <strong>Load Demo Data</strong> above or adjust filters.
                     </td>
                   </tr>
                 )}
@@ -1073,7 +1175,47 @@ export default function Admin() {
         token={token}
         onClose={() => setSelectedComplaint(null)}
         onUpdated={handleUpdatedComplaint}
+        onZoomImage={setZoomImage}
       />
+
+      {/* Click-to-Zoom Lightbox */}
+      <AnimatePresence>
+        {zoomImage && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setZoomImage(null)}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-[#242723]/75 backdrop-blur-sm p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.94 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0.94 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-3xl w-full bg-[#FCFBF8] rounded-3xl border border-[#E6E2D8] p-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between mb-3 px-1">
+                <p className="text-sm font-display font-bold text-[#242723]">
+                  {zoomImage.title}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setZoomImage(null)}
+                  className="rounded-full border border-[#E6E2D8] p-1.5 text-[#5F645D] hover:bg-[#F5F3EE] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <img
+                src={zoomImage.src}
+                alt={zoomImage.title}
+                className="max-h-[75vh] w-full object-contain rounded-2xl bg-[#F5F3EE]"
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -21,7 +21,7 @@ export default function BoundingBoxOverlay({
         : [];
 
   return (
-    <div className="flex justify-center w-full rounded-xl bg-[#F7F9F4] border border-swachh-border p-2 overflow-hidden">
+    <div className="flex justify-center w-full rounded-2xl bg-[#F5F3EE] border border-[#E6E2D8] p-2.5 overflow-hidden">
       <div className="relative inline-block max-w-full">
         <img
           src={resolveMediaUrl(src)}
@@ -53,7 +53,7 @@ export default function BoundingBoxOverlay({
             return (
               <div
                 key={idx}
-                className="absolute border-2 border-[#15803D] bg-[#15803D]/12 rounded-md shadow-xs"
+                className="absolute border-2 border-[#425C49] bg-[#425C49]/12 rounded-lg shadow-xs"
                 style={{
                   left: `${leftPct}%`,
                   top: `${topPct}%`,
@@ -63,7 +63,7 @@ export default function BoundingBoxOverlay({
               >
                 {(box.label || confPct) && (
                   <span
-                    className={`absolute left-0 inline-flex items-center gap-1 rounded-md bg-[#15803D] px-2 py-0.5 text-[10px] font-bold text-white shadow-sm whitespace-nowrap ${
+                    className={`absolute left-0 inline-flex items-center gap-1 rounded-full bg-[#425C49] px-2.5 py-0.5 text-[10px] font-bold text-[#FCFBF8] shadow-sm whitespace-nowrap ${
                       labelInside ? "top-1 left-1" : "-top-6"
                     }`}
                   >
