@@ -69,6 +69,7 @@ export default function Report() {
   const [aiAutoFilled, setAiAutoFilled] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef();
+  const cameraFileRef = useRef();
 
   /* ───── state: form ───── */
   const [form, setForm] = useState({
@@ -164,7 +165,11 @@ export default function Report() {
     }
   }, []);
 
-  const onFileChange = (e) => processFile(e.target.files?.[0]);
+  const onFileChange = (e) => {
+    const selected = e.target.files?.[0];
+    e.target.value = "";
+    processFile(selected);
+  };
 
   const onDrop = (e) => {
     e.preventDefault();
@@ -298,16 +303,51 @@ export default function Report() {
                   <>
                     <Upload className="h-10 w-10 text-swachh-primary/60" />
                     <p className="text-sm text-swachh-body font-medium text-center">
-                      Drag &amp; drop an image, or{" "}
-                      <span className="text-swachh-primary underline">browse / camera</span>
+                      Drag &amp; drop an image, or choose an option below
                     </p>
                     <p className="text-xs text-swachh-body/60">
                       JPG, PNG up to 10 MB (auto-compressed)
                     </p>
                   </>
                 )}
+
+                {/* Dual Mobile-Friendly Upload Buttons */}
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2 w-full">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileRef.current?.click();
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white px-4 py-2.5 text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <ImagePlus className="h-4 w-4" />
+                    Upload from Gallery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cameraFileRef.current?.click();
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#DCFCE7] hover:border-[#15803D]/40 text-[#143322] px-4 py-2.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Camera className="h-4 w-4 text-[#15803D]" />
+                    Take Live Photo
+                  </button>
+                </div>
+
+                {/* Primary Gallery / File Picker Input (NO capture attribute) */}
                 <input
                   ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={onFileChange}
+                  className="hidden"
+                />
+                {/* Dedicated Rear-Camera Capture Input */}
+                <input
+                  ref={cameraFileRef}
                   type="file"
                   accept="image/*"
                   capture="environment"
