@@ -1,20 +1,33 @@
-const API = import.meta.env.VITE_BACKEND_URL || "/api";
+const rawBase = (
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_BACKEND_URL ||
+  ""
+)
+  .trim()
+  .replace(/\/+$/, "");
+
+// Default to "" so every request uses relative /api/... and /uploads/... via Vite's proxy
+export const API_BASE_URL = rawBase.endsWith("/api")
+  ? rawBase.slice(0, -4)
+  : rawBase;
+
 const TOKEN_STORAGE_KEY = "swachhcheck_admin_token";
 
 /**
- * Resolve relative `/uploads/...` media paths against the backend origin
- * when VITE_BACKEND_URL points to a separate host/port (e.g. http://localhost:8000/api).
+ * Resolve relative `/uploads/...` media paths via API_BASE_URL (default: relative `/uploads/...`).
  */
 export function resolveMediaUrl(url) {
   if (!url) return "";
-  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("blob:") || url.startsWith("data:")) {
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("blob:") ||
+    url.startsWith("data:")
+  ) {
     return url;
   }
-  if (url.startsWith("/") && API.startsWith("http")) {
-    const origin = API.replace(/\/api\/?$/, "");
-    return `${origin}${url}`;
-  }
-  return url;
+  const normalizedPath = url.startsWith("/") ? url : `/${url}`;
+  return `${API_BASE_URL}${normalizedPath}`;
 }
 
 export function getAuthToken() {
@@ -32,13 +45,16 @@ export function clearAuthToken() {
 export async function analyzeImage(file) {
   const fd = new FormData();
   fd.append("image", file);
-  const res = await fetch(`${API}/ai/analyze`, { method: "POST", body: fd });
+  const res = await fetch(`${API_BASE_URL}/api/ai/analyze`, {
+    method: "POST",
+    body: fd,
+  });
   if (!res.ok) throw new Error(`Analysis failed (${res.status})`);
   return res.json();
 }
 
 export async function submitComplaint(formData) {
-  const res = await fetch(`${API}/complaints/`, {
+  const res = await fetch(`${API_BASE_URL}/api/complaints/`, {
     method: "POST",
     body: formData,
   });
@@ -55,13 +71,15 @@ export async function fetchComplaints(filters = {}) {
     if (v) params.append(k, v);
   });
   const qs = params.toString();
-  const res = await fetch(`${API}/complaints/${qs ? `?${qs}` : ""}`);
+  const res = await fetch(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`);
   if (!res.ok) throw new Error(`Fetch complaints failed (${res.status})`);
   return res.json();
 }
 
 export async function trackComplaint(trackingId) {
-  const res = await fetch(`${API}/complaints/track/${encodeURIComponent(trackingId)}`);
+  const res = await fetch(
+    `${API_BASE_URL}/api/complaints/track/${encodeURIComponent(trackingId)}`
+  );
   if (!res.ok) {
     if (res.status === 404) return null;
     throw new Error(`Tracking failed (${res.status})`);
@@ -70,19 +88,19 @@ export async function trackComplaint(trackingId) {
 }
 
 export async function fetchStats() {
-  const res = await fetch(`${API}/complaints/stats`);
+  const res = await fetch(`${API_BASE_URL}/api/complaints/stats`);
   if (!res.ok) throw new Error(`Stats fetch failed (${res.status})`);
   return res.json();
 }
 
 export async function fetchAnalyticsSummary() {
-  const res = await fetch(`${API}/complaints/analytics/summary`);
+  const res = await fetch(`${API_BASE_URL}/api/complaints/analytics/summary`);
   if (!res.ok) throw new Error(`Analytics fetch failed (${res.status})`);
   return res.json();
 }
 
 export async function adminLogin(username, password) {
-  const res = await fetch(`${API}/auth/login`, {
+  const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
@@ -95,14 +113,18 @@ export async function adminLogin(username, password) {
 }
 
 export async function verifyAdminToken(token) {
-  const res = await fetch(`${API}/auth/me`, {
+  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error("Session expired");
   return res.json();
 }
 
-export async function updateComplaintStatus(complaintId, { status, admin_notes, after_image }, token) {
+export async function updateComplaintStatus(
+  complaintId,
+  { status, admin_notes, after_image },
+  token
+) {
   const fd = new FormData();
   fd.append("status", status);
   if (admin_notes !== undefined && admin_notes !== null) {
@@ -112,7 +134,7 @@ export async function updateComplaintStatus(complaintId, { status, admin_notes, 
     fd.append("after_image", after_image);
   }
 
-  const res = await fetch(`${API}/complaints/${complaintId}/status`, {
+  const res = await fetch(`${API_BASE_URL}/api/complaints/${complaintId}/status`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${token}`,

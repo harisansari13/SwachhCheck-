@@ -38,11 +38,19 @@ app = FastAPI(
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
 
-ALLOWED_ORIGINS: list[str] = [
+DEFAULT_ORIGINS: list[str] = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://lurk-outsmart-uplifted.ngrok-free.dev",
+]
+
+env_origins: list[str] = [
     origin.strip()
-    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+    for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+
+ALLOWED_ORIGINS: list[str] = list(dict.fromkeys([*DEFAULT_ORIGINS, *env_origins]))
 
 app.add_middleware(
     CORSMiddleware,
