@@ -99,6 +99,7 @@ class WardResolutionProgress(BaseModel):
     pending: int
     in_progress: int
     resolved: int
+    unresolved: int = 0
     total: int
 
 
@@ -108,13 +109,25 @@ class AnalyticsSummaryResponse(BaseModel):
     in_progress: int
     resolved: int
     rejected: int
+    pending_count: int = 0
+    in_progress_count: int = 0
+    resolved_count: int = 0
     resolved_rate: float
     high_severity: int
+    high_severity_count: int = 0
     sla_breached_count: int = 0
     avg_resolution_hours: float = 0.0
     category_breakdown: List[CategoryCount]
+    by_category: List[CategoryCount] = []
     ward_distribution: List[WardCount]
     ward_resolution_breakdown: List[WardResolutionProgress] = []
+    by_ward: List[WardResolutionProgress] = []
+
+
+class DemoSeedResponse(BaseModel):
+    inserted: int
+    skipped: int
+    message: str
 
 
 class TokenResponse(BaseModel):

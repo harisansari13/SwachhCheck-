@@ -201,7 +201,7 @@ export default function Landing() {
               <div className="pt-3 sm:pt-0 sm:px-6 flex flex-col items-center">
                 <span className="text-xs font-medium text-swachh-body flex items-center gap-1.5">
                   <Gauge className="h-3.5 w-3.5 text-swachh-primary" />
-                  Avg Resolution Speed
+                  Avg Resolution Time
                 </span>
                 <span className="mt-1 text-2xl sm:text-3xl font-display font-extrabold text-swachh-heading">
                   {avgSpeedLabel}

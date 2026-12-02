@@ -21,6 +21,7 @@ from app.schemas import (
     AnalyticsSummaryResponse,
     CategoryCount,
     ComplaintResponse,
+    DemoSeedResponse,
     StatsResponse,
     WardCount,
     WardResolutionProgress,
@@ -211,11 +212,12 @@ def export_complaints_csv(
         "Status",
         "Ward",
         "Address",
-        "Coordinates",
+        "Latitude",
+        "Longitude",
         "Report Count",
         "SLA Breached",
-        "Created Date",
-        "Resolved Date",
+        "Created At",
+        "Resolved At",
     ])
 
     for c in rows:
@@ -228,7 +230,6 @@ def export_complaints_csv(
             if c.status == "Resolved" and c.updated_at
             else ""
         )
-        coords_str = f"{c.latitude:.6f}, {c.longitude:.6f}"
         writer.writerow([
             c.tracking_id,
             c.category,
@@ -236,7 +237,8 @@ def export_complaints_csv(
             c.status,
             c.ward or "",
             c.address or "",
-            coords_str,
+            f"{c.latitude:.6f}",
+            f"{c.longitude:.6f}",
             c.report_count or 1,
             "Yes" if is_breached else "No",
             created_str,
@@ -378,6 +380,7 @@ def get_analytics_summary(db: Session = Depends(get_db)):
             pending=vals["pending"],
             in_progress=vals["in_progress"],
             resolved=vals["resolved"],
+            unresolved=vals["pending"] + vals["in_progress"],
             total=vals["total"],
         )
         for w, vals in sorted(ward_status.items(), key=lambda x: x[1]["total"], reverse=True)
@@ -389,13 +392,169 @@ def get_analytics_summary(db: Session = Depends(get_db)):
         in_progress=in_progress,
         resolved=resolved,
         rejected=rejected,
+        pending_count=pending,
+        in_progress_count=in_progress,
+        resolved_count=resolved,
         resolved_rate=resolved_rate,
         high_severity=high_severity,
+        high_severity_count=high_severity,
         sla_breached_count=sla_breached_count,
         avg_resolution_hours=avg_resolution_hours,
         category_breakdown=category_breakdown,
+        by_category=category_breakdown,
         ward_distribution=ward_distribution,
         ward_resolution_breakdown=ward_resolution_breakdown,
+        by_ward=ward_resolution_breakdown,
+    )
+
+
+# ── POST /seed-demo — Idempotent Demo Data Seeder (Admin only) ───────────────
+
+@router.post("/seed-demo", response_model=DemoSeedResponse)
+def seed_demo_complaints(
+    db: Session = Depends(get_db),
+    _admin: str = Depends(get_current_admin),
+):
+    """Admin-only: insert 6 realistic sample civic complaints idempotently for live demos."""
+    now = datetime.now(timezone.utc)
+    demo_records = [
+        {
+            "tracking_id": "SWC-DEMO-0001",
+            "reporter_name": "Aarav Sharma",
+            "reporter_phone": "+91 98110 22301",
+            "category": "Pothole",
+            "confidence": 0.91,
+            "severity": "High",
+            "latitude": 28.6315,
+            "longitude": 77.2167,
+            "address": "Outer Circle, Block B, Connaught Place",
+            "ward": "Ward 14",
+            "status": "Pending",
+            "report_count": 4,
+            "civic_points": 50,
+            "landmark_notes": "Deep crater near bus bay causing traffic slowdown.",
+            "created_at": now - timedelta(hours=62),
+            "updated_at": now - timedelta(hours=12),
+        },
+        {
+            "tracking_id": "SWC-DEMO-0002",
+            "reporter_name": "Priya Nair",
+            "reporter_phone": "+91 98201 44512",
+            "category": "Garbage",
+            "confidence": 0.88,
+            "severity": "High",
+            "latitude": 28.6519,
+            "longitude": 77.1905,
+            "address": "Ajmal Khan Road Market Corner, Karol Bagh",
+            "ward": "Ward 7",
+            "status": "In Progress",
+            "report_count": 3,
+            "civic_points": 50,
+            "landmark_notes": "Overflowing construction debris and mixed waste heap.",
+            "admin_notes": "Sanitation crew dispatched with tipper truck.",
+            "created_at": now - timedelta(hours=54),
+            "updated_at": now - timedelta(hours=3),
+        },
+        {
+            "tracking_id": "SWC-DEMO-0003",
+            "reporter_name": "Rohan Verma",
+            "reporter_phone": "+91 98730 11904",
+            "category": "Road Crack",
+            "confidence": 0.84,
+            "severity": "Medium",
+            "latitude": 28.5245,
+            "longitude": 77.2066,
+            "address": "Press Enclave Marg, Saket",
+            "ward": "Ward 22",
+            "status": "Resolved",
+            "report_count": 1,
+            "civic_points": 50,
+            "landmark_notes": "Longitudinal asphalt fissure near metro gate 2.",
+            "admin_notes": "Bitumen crack sealing completed and verified.",
+            "created_at": now - timedelta(hours=36),
+            "updated_at": now - timedelta(hours=18),
+        },
+        {
+            "tracking_id": "SWC-DEMO-0004",
+            "reporter_name": "Sneha Kulkarni",
+            "reporter_phone": "+91 98182 77823",
+            "category": "Streetlight",
+            "confidence": 0.82,
+            "severity": "Medium",
+            "latitude": 28.5677,
+            "longitude": 77.2433,
+            "address": "Central Market Lane 4, Lajpat Nagar II",
+            "ward": "Ward 11",
+            "status": "Pending",
+            "report_count": 2,
+            "civic_points": 50,
+            "landmark_notes": "Two consecutive LED poles flickering/unlit at night.",
+            "created_at": now - timedelta(hours=20),
+            "updated_at": now - timedelta(hours=20),
+        },
+        {
+            "tracking_id": "SWC-DEMO-0005",
+            "reporter_name": "Vikramjeet Singh",
+            "reporter_phone": "+91 98991 33490",
+            "category": "Garbage",
+            "confidence": 0.89,
+            "severity": "Medium",
+            "latitude": 28.6289,
+            "longitude": 77.2191,
+            "address": "Janpath Service Lane, New Delhi",
+            "ward": "Ward 14",
+            "status": "Resolved",
+            "report_count": 2,
+            "civic_points": 50,
+            "landmark_notes": "Plastic litter and dry leaf pile cleared.",
+            "admin_notes": "Area swept clean and bin emptied.",
+            "created_at": now - timedelta(hours=28),
+            "updated_at": now - timedelta(hours=16),
+        },
+        {
+            "tracking_id": "SWC-DEMO-0006",
+            "reporter_name": "Ananya Gupta",
+            "reporter_phone": "+91 98104 66218",
+            "category": "Pothole",
+            "confidence": 0.86,
+            "severity": "High",
+            "latitude": 28.5701,
+            "longitude": 77.2408,
+            "address": "Ring Road Approach, Lajpat Nagar",
+            "ward": "Ward 11",
+            "status": "In Progress",
+            "report_count": 3,
+            "civic_points": 50,
+            "landmark_notes": "Water-filled road depression near pedestrian crossing.",
+            "admin_notes": "Cold-mix asphalt patching team en route.",
+            "created_at": now - timedelta(hours=14),
+            "updated_at": now - timedelta(hours=2),
+        },
+    ]
+
+    existing_ids = {
+        row[0]
+        for row in db.query(Complaint.tracking_id)
+        .filter(Complaint.tracking_id.in_([r["tracking_id"] for r in demo_records]))
+        .all()
+    }
+
+    inserted = 0
+    skipped = 0
+    for rec in demo_records:
+        if rec["tracking_id"] in existing_ids:
+            skipped += 1
+            continue
+        db.add(Complaint(**rec))
+        inserted += 1
+
+    if inserted > 0:
+        db.commit()
+
+    return DemoSeedResponse(
+        inserted=inserted,
+        skipped=skipped,
+        message=f"Loaded {inserted} demo complaint(s) ({skipped} already present).",
     )
 
 

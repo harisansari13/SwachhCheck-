@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Database,
   Download,
   Filter,
   Flame,
@@ -32,6 +33,7 @@ import {
   fetchComplaints,
   getAuthToken,
   resolveMediaUrl,
+  seedDemoComplaints,
   setAuthToken,
   updateComplaintStatus,
   verifyAdminToken,
@@ -525,6 +527,8 @@ export default function Admin() {
   const [analytics, setAnalytics] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [demoFeedback, setDemoFeedback] = useState(null);
   const [exportError, setExportError] = useState(null);
 
   // Filters
@@ -609,6 +613,21 @@ export default function Admin() {
 
   const handlePrintPdf = () => {
     window.print();
+  };
+
+  const handleSeedDemo = async () => {
+    setSeedingDemo(true);
+    setExportError(null);
+    setDemoFeedback(null);
+    try {
+      const res = await seedDemoComplaints(token);
+      setDemoFeedback(res.message || `Loaded ${res.inserted} demo complaint(s).`);
+      await loadDashboardData();
+    } catch (err) {
+      setExportError(err.message || "Failed to load demo data");
+    } finally {
+      setSeedingDemo(false);
+    }
   };
 
   const uniqueCategories = useMemo(
@@ -819,8 +838,21 @@ export default function Admin() {
                 Complaint Queue ({filteredComplaints.length})
               </h2>
 
-              {/* Municipal Export Toolbar */}
+              {/* Municipal Export & Demo Toolbar */}
               <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSeedDemo}
+                  disabled={seedingDemo}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] hover:bg-[#DCFCE7] hover:border-[#15803D]/30 text-[#143322] px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {seedingDemo ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#15803D]" />
+                  ) : (
+                    <Database className="h-3.5 w-3.5 text-[#15803D]" />
+                  )}
+                  Load Demo Data
+                </button>
                 <button
                   type="button"
                   onClick={handleExportCsv}
@@ -840,10 +872,27 @@ export default function Admin() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#DCFCE7] hover:border-[#15803D]/30 text-[#143322] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Printer className="h-3.5 w-3.5 text-[#15803D]" />
-                  Print / Save PDF Report
+                  Print / Save PDF
                 </button>
               </div>
             </div>
+
+            {demoFeedback && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#DCFCE7]/60 border border-[#15803D]/25 px-3.5 py-2 text-xs font-medium text-[#143322]">
+                <span className="inline-flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-[#15803D] shrink-0" />
+                  {demoFeedback}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDemoFeedback(null)}
+                  className="text-[#475569] hover:text-[#143322] cursor-pointer"
+                  aria-label="Dismiss"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {exportError && (
               <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-medium text-red-700">

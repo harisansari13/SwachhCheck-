@@ -132,6 +132,20 @@ export async function fetchAnalyticsSummary() {
   return res.json();
 }
 
+export async function seedDemoComplaints(token) {
+  const res = await fetch(`${API_BASE_URL}/api/complaints/seed-demo`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Demo seeding failed (${res.status})`);
+  }
+  return res.json();
+}
+
 export async function adminLogin(username, password) {
   const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",

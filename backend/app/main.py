@@ -46,9 +46,12 @@ DEFAULT_ORIGINS: list[str] = [
     "https://lurk-outsmart-uplifted.ngrok-free.dev",
 ]
 
+cors_env_raw = ",".join(
+    filter(None, [os.getenv("CORS_ORIGINS", ""), os.getenv("ALLOWED_ORIGINS", "")])
+)
 env_origins: list[str] = [
     origin.strip()
-    for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
+    for origin in cors_env_raw.split(",")
     if origin.strip()
 ]
 
