@@ -22,8 +22,10 @@ load_dotenv()
 async def lifespan(app: FastAPI):
     """Startup / shutdown lifecycle hook."""
     from app.database import init_db
+    from app.services.yolo_service import warmup_model
 
     init_db()
+    warmup_model()
     yield
 
 

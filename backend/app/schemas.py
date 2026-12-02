@@ -73,6 +73,7 @@ class AIAnalyzeResponse(BaseModel):
     inference_time_ms: Optional[float] = None
     image_width: Optional[int] = None
     image_height: Optional[int] = None
+    detections: Optional[List[Any]] = None
     bounding_boxes: Optional[List[Any]] = None
 
 

@@ -120,7 +120,7 @@ export default function Report() {
           }));
           reverseGeocode(lat, lng);
         },
-        () => {}
+        () => { }
       );
     }
   }, [reverseGeocode]);
@@ -279,17 +279,17 @@ export default function Report() {
                 }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}
-                className={`relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 sm:p-8 cursor-pointer transition-colors ${
-                  dragOver
+                className={`relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 sm:p-8 cursor-pointer transition-colors ${dragOver
                     ? "border-swachh-primary bg-swachh-accent/40"
                     : "border-swachh-border hover:border-swachh-primary/50 hover:bg-swachh-accent/20"
-                }`}
+                  }`}
               >
                 {preview ? (
                   <div className="relative w-full flex justify-center">
                     <BoundingBoxOverlay
                       src={preview}
                       alt="Uploaded civic issue preview"
+                      detections={aiResult?.detections || []}
                       boundingBoxes={aiResult?.bounding_boxes || []}
                       className="max-h-[360px]"
                     />
@@ -516,11 +516,10 @@ export default function Report() {
                     <select
                       value={form.category}
                       onChange={updateField("category")}
-                      className={`w-full rounded-xl px-4 py-2.5 text-sm font-medium text-swachh-heading transition-all duration-300 focus:outline-none ${
-                        aiAutoFilled && form.category
+                      className={`w-full rounded-xl px-4 py-2.5 text-sm font-medium text-swachh-heading transition-all duration-300 focus:outline-none ${aiAutoFilled && form.category
                           ? "border-2 border-[#15803D] bg-[#DCFCE7]/35 ring-4 ring-[#15803D]/15 shadow-sm"
                           : "border border-swachh-border bg-swachh-bg focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary"
-                      }`}
+                        }`}
                     >
                       <option value="">Select category</option>
                       {CATEGORIES.map((c) => (
