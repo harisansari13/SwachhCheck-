@@ -286,12 +286,12 @@ export default function Report() {
                 }`}
               >
                 {preview ? (
-                  <div className="relative w-full">
+                  <div className="relative w-full flex justify-center">
                     <BoundingBoxOverlay
                       src={preview}
                       alt="Uploaded civic issue preview"
                       boundingBoxes={aiResult?.bounding_boxes || []}
-                      className="max-h-72"
+                      className="max-h-[360px]"
                     />
                     {analyzing && (
                       <div className="absolute inset-0 flex items-center justify-center bg-white/70 rounded-xl">

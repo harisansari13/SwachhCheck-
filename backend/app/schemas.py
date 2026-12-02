@@ -71,6 +71,8 @@ class AIAnalyzeResponse(BaseModel):
     confidence: Optional[float] = None
     severity: Optional[str] = None
     inference_time_ms: Optional[float] = None
+    image_width: Optional[int] = None
+    image_height: Optional[int] = None
     bounding_boxes: Optional[List[Any]] = None
 
 

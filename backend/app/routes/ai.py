@@ -25,5 +25,7 @@ async def analyze_image(image: UploadFile = File(...)):
         confidence=result.get("confidence"),
         severity=result.get("severity"),
         inference_time_ms=result.get("inference_time_ms"),
+        image_width=result.get("image_width"),
+        image_height=result.get("image_height"),
         bounding_boxes=result.get("bounding_boxes"),
     )

@@ -1,63 +1,72 @@
 import { resolveMediaUrl } from "../services/api";
 
 /**
- * Renders an image with responsive normalized [0..1] YOLOv8 bounding box overlays.
+ * Renders an image inside a tight, aspect-ratio-preserving wrapper so
+ * normalized [0..1] bounding boxes align pixel-for-pixel on both portrait and landscape photos.
  */
 export default function BoundingBoxOverlay({
   src,
   alt = "Civic damage inspection",
   boundingBoxes = [],
-  className = "max-h-72",
+  className = "max-h-[360px]",
 }) {
   if (!src) return null;
 
   return (
-    <div className="relative inline-block w-full overflow-hidden rounded-xl bg-slate-100 border border-swachh-border">
-      <div className="relative w-full">
+    <div className="flex justify-center w-full rounded-xl bg-[#F7F9F4] border border-swachh-border p-2 overflow-hidden">
+      <div className="relative inline-block max-w-full">
         <img
           src={resolveMediaUrl(src)}
           alt={alt}
-          className={`w-full object-contain mx-auto block ${className}`}
+          className={`block w-auto h-auto max-w-full rounded-xl ${className}`}
         />
 
-        {Array.isArray(boundingBoxes) &&
-          boundingBoxes.map((box, idx) => {
-            const x1 = Number(box.x1 ?? box[0] ?? 0);
-            const y1 = Number(box.y1 ?? box[1] ?? 0);
-            const x2 = Number(box.x2 ?? box[2] ?? 0);
-            const y2 = Number(box.y2 ?? box[3] ?? 0);
+        <div className="absolute inset-0 pointer-events-none">
+          {Array.isArray(boundingBoxes) &&
+            boundingBoxes.map((box, idx) => {
+              const x1 = Number(box.x1_norm ?? box.x1 ?? box[0] ?? 0);
+              const y1 = Number(box.y1_norm ?? box.y1 ?? box[1] ?? 0);
+              const x2 = Number(box.x2_norm ?? box.x2 ?? box[2] ?? 0);
+              const y2 = Number(box.y2_norm ?? box.y2 ?? box[3] ?? 0);
 
-            // Handle both normalized [0..1] and fallback pixel boxes safely
-            const isNormalized = x2 <= 1.05 && y2 <= 1.05;
-            if (!isNormalized) return null;
+              const isNormalized = x2 <= 1.05 && y2 <= 1.05;
+              if (!isNormalized) return null;
 
-            const leftPct = Math.max(0, Math.min(100, x1 * 100));
-            const topPct = Math.max(0, Math.min(100, y1 * 100));
-            const widthPct = Math.max(2, Math.min(100 - leftPct, (x2 - x1) * 100));
-            const heightPct = Math.max(2, Math.min(100 - topPct, (y2 - y1) * 100));
+              const leftPct = Math.max(0, Math.min(100, x1 * 100));
+              const topPct = Math.max(0, Math.min(100, y1 * 100));
+              const widthPct = Math.max(2, Math.min(100 - leftPct, (x2 - x1) * 100));
+              const heightPct = Math.max(2, Math.min(100 - topPct, (y2 - y1) * 100));
 
-            const confPct =
-              box.conf != null ? `${Math.round(Number(box.conf) * 100)}%` : "";
+              const confPct =
+                box.conf != null ? `${Math.round(Number(box.conf) * 100)}%` : "";
 
-            return (
-              <div
-                key={idx}
-                className="absolute border-2 border-[#15803D] bg-[#15803D]/10 rounded-md pointer-events-none"
-                style={{
-                  left: `${leftPct}%`,
-                  top: `${topPct}%`,
-                  width: `${widthPct}%`,
-                  height: `${heightPct}%`,
-                }}
-              >
-                {(box.label || confPct) && (
-                  <span className="absolute -top-6 left-0 inline-flex items-center gap-1 rounded-md bg-[#15803D] px-2 py-0.5 text-[10px] font-bold text-white shadow-sm whitespace-nowrap">
-                    {box.label || "Issue"} {confPct}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+              // Keep label inside box top-left if box starts near the very top edge
+              const labelInside = topPct < 8;
+
+              return (
+                <div
+                  key={idx}
+                  className="absolute border-2 border-[#15803D] bg-[#15803D]/12 rounded-md shadow-xs"
+                  style={{
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    width: `${widthPct}%`,
+                    height: `${heightPct}%`,
+                  }}
+                >
+                  {(box.label || confPct) && (
+                    <span
+                      className={`absolute left-0 inline-flex items-center gap-1 rounded-md bg-[#15803D] px-2 py-0.5 text-[10px] font-bold text-white shadow-sm whitespace-nowrap ${
+                        labelInside ? "top-1 left-1" : "-top-6"
+                      }`}
+                    >
+                      {box.label || "Issue"} {confPct}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+        </div>
       </div>
     </div>
   );
