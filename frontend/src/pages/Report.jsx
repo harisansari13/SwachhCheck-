@@ -24,6 +24,28 @@ const CATEGORIES = [
   "Other",
 ];
 
+function matchCategoryOption(rawCategory) {
+  if (!rawCategory) return "Garbage";
+  const lower = String(rawCategory).trim().toLowerCase();
+  const exact = CATEGORIES.find((c) => c.toLowerCase() === lower);
+  if (exact) return exact;
+  if (lower.includes("pothole")) return "Pothole";
+  if (lower.includes("crack")) return "Road Crack";
+  if (
+    lower.includes("garbage") ||
+    lower.includes("trash") ||
+    lower.includes("waste") ||
+    lower.includes("debris") ||
+    lower.includes("litter")
+  ) {
+    return "Garbage";
+  }
+  if (lower.includes("drain")) return "Broken Drain";
+  if (lower.includes("light")) return "Street Light";
+  if (lower.includes("water")) return "Water Logging";
+  return "Garbage";
+}
+
 const SAMPLE_LABELS = [
   { label: "Sample: Pothole", color: "#92400E" },
   { label: "Sample: Garbage", color: "#166534" },
@@ -44,6 +66,7 @@ export default function Report() {
   const [analyzing, setAnalyzing] = useState(false);
   const [aiResult, setAiResult] = useState(null);
   const [aiError, setAiError] = useState(null);
+  const [aiAutoFilled, setAiAutoFilled] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef();
 
@@ -110,6 +133,7 @@ export default function Report() {
     if (!file) return;
     setAiResult(null);
     setAiError(null);
+    setAiAutoFilled(false);
     setAnalyzing(true);
 
     try {
@@ -121,13 +145,20 @@ export default function Report() {
       setImageFile(compressed);
       setPreview(URL.createObjectURL(compressed));
 
-      const result = await analyzeImage(compressed);
-      setAiResult(result);
-      if (result.detected && result.category) {
-        setForm((p) => ({ ...p, category: result.category }));
-      }
+      const data = await analyzeImage(compressed);
+      const matchedCategory = matchCategoryOption(data?.category);
+      const normalizedResult = {
+        ...data,
+        detected: Boolean(data?.detected ?? true),
+        category: matchedCategory,
+      };
+      setAiResult(normalizedResult);
+      setForm((p) => ({ ...p, category: matchedCategory }));
+      setAiAutoFilled(true);
     } catch (err) {
       setAiError(err.message || "Analysis failed");
+      // Ensure citizen still gets a recommended category rather than blank placeholder
+      setForm((p) => (p.category ? p : { ...p, category: "Garbage" }));
     } finally {
       setAnalyzing(false);
     }
@@ -164,8 +195,13 @@ export default function Report() {
   };
 
   /* ───── form helpers ───── */
-  const updateField = (field) => (e) =>
-    setForm((p) => ({ ...p, [field]: e.target.value }));
+  const updateField = (field) => (e) => {
+    const val = e.target.value;
+    if (field === "category") {
+      setAiAutoFilled(false);
+    }
+    setForm((p) => ({ ...p, [field]: val }));
+  };
 
   const handlePinCoords = (newLat, newLng) => {
     setForm((p) => ({ ...p, latitude: newLat, longitude: newLng }));
@@ -211,7 +247,7 @@ export default function Report() {
             Report a Civic Issue
           </h1>
           <p className="mt-2 text-swachh-body">
-            Upload an image — our AI will detect damage and you can drop the exact pin on the map.
+            Upload an image — our AI will detect damage and auto-select the incident category.
           </p>
         </div>
 
@@ -303,47 +339,38 @@ export default function Report() {
                   animate={{ opacity: 1, y: 0 }}
                   className="mt-6 space-y-4"
                 >
-                  {aiResult.detected ? (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-full bg-swachh-accent text-swachh-primary px-3 py-1 text-xs font-semibold uppercase tracking-wide">
-                          {aiResult.category}
-                        </span>
-                        <span
-                          className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide ${sevCfg.bg} ${sevCfg.text}`}
-                        >
-                          {aiResult.severity}
-                        </span>
-                      </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center rounded-full bg-swachh-accent text-swachh-primary px-3 py-1 text-xs font-semibold uppercase tracking-wide">
+                      {aiResult.category}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide ${sevCfg.bg} ${sevCfg.text}`}
+                    >
+                      {aiResult.severity}
+                    </span>
+                  </div>
 
-                      <div>
-                        <div className="flex justify-between text-xs font-medium text-swachh-body mb-1">
-                          <span>Confidence</span>
-                          <span>{confidencePct}%</span>
-                        </div>
-                        <div className="h-2.5 w-full rounded-full bg-gray-100 overflow-hidden">
-                          <motion.div
-                            className="h-full rounded-full bg-gradient-to-r from-swachh-primary to-emerald-400"
-                            initial={{ width: 0 }}
-                            animate={{ width: `${confidencePct}%` }}
-                            transition={{ duration: 0.8, ease: "easeOut" }}
-                          />
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-swachh-body">
-                        Inference time:{" "}
-                        <span className="font-semibold text-swachh-heading">
-                          {aiResult.inference_time_ms ?? "—"} ms
-                        </span>
-                      </p>
-                    </>
-                  ) : (
-                    <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 rounded-xl px-4 py-3">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      No civic damage detected automatically — you can still select a category manually.
+                  <div>
+                    <div className="flex justify-between text-xs font-medium text-swachh-body mb-1">
+                      <span>Confidence</span>
+                      <span>{confidencePct}%</span>
                     </div>
-                  )}
+                    <div className="h-2.5 w-full rounded-full bg-gray-100 overflow-hidden">
+                      <motion.div
+                        className="h-full rounded-full bg-gradient-to-r from-swachh-primary to-emerald-400"
+                        initial={{ width: 0 }}
+                        animate={{ width: `${confidencePct}%` }}
+                        transition={{ duration: 0.8, ease: "easeOut" }}
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-swachh-body">
+                    Inference time:{" "}
+                    <span className="font-semibold text-swachh-heading">
+                      {aiResult.inference_time_ms ?? "—"} ms
+                    </span>
+                  </p>
                 </motion.div>
               )}
 
@@ -436,18 +463,31 @@ export default function Report() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-swachh-body mb-1">
-                      Category
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-semibold text-swachh-body">
+                        Category
+                      </label>
+                      {aiAutoFilled && form.category && (
+                        <span className="inline-flex items-center rounded-full bg-[#DCFCE7] border border-[#15803D]/25 px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                          ✨ AI Auto-selected
+                        </span>
+                      )}
+                    </div>
                     <select
                       value={form.category}
                       onChange={updateField("category")}
-                      className="w-full rounded-xl border border-swachh-border bg-swachh-bg px-4 py-2.5 text-sm text-swachh-heading focus:outline-none focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary transition-all"
+                      className={`w-full rounded-xl px-4 py-2.5 text-sm font-medium text-swachh-heading transition-all duration-300 focus:outline-none ${
+                        aiAutoFilled && form.category
+                          ? "border-2 border-[#15803D] bg-[#DCFCE7]/35 ring-4 ring-[#15803D]/15 shadow-sm"
+                          : "border border-swachh-border bg-swachh-bg focus:ring-2 focus:ring-swachh-primary/30 focus:border-swachh-primary"
+                      }`}
                     >
                       <option value="">Select category</option>
                       {CATEGORIES.map((c) => (
                         <option key={c} value={c}>
-                          {c}
+                          {aiAutoFilled && form.category === c
+                            ? `${c} (✨ AI Auto-selected)`
+                            : c}
                         </option>
                       ))}
                     </select>
