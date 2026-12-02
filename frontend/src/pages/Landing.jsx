@@ -10,16 +10,20 @@ import {
   MapPin,
   Clock,
   ShieldCheck,
+  Gauge,
 } from "lucide-react";
-import { fetchStats } from "../services/api";
+import { fetchAnalyticsSummary } from "../services/api";
 
 /* ───────── Animated counter hook ───────── */
-function useCounter(target, duration = 1600) {
+function useCounter(target, duration = 1400) {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    if (!target) return;
+    if (!target) {
+      setCount(0);
+      return;
+    }
     let start = 0;
-    const step = Math.ceil(target / (duration / 16));
+    const step = Math.max(1, Math.ceil(target / (duration / 16)));
     const id = setInterval(() => {
       start += step;
       if (start >= target) {
@@ -86,28 +90,37 @@ function StepCard({ num, icon: Icon, title, desc, delay }) {
 
 /* ═════════ LANDING PAGE ═════════ */
 export default function Landing() {
-  const [stats, setStats] = useState({
-    total_issues: 0,
+  const [summary, setSummary] = useState({
+    total_complaints: 0,
     resolved: 0,
-    active_wards: 0,
     pending: 0,
+    resolved_rate: 0,
+    avg_resolution_hours: 0,
+    ward_distribution: [],
   });
 
   useEffect(() => {
-    fetchStats()
-      .then(setStats)
+    fetchAnalyticsSummary()
+      .then((data) => setSummary(data))
       .catch(() => {});
   }, []);
+
+  const totalCount = useCounter(summary.total_complaints || 0);
+  const resolvedCount = useCounter(summary.resolved || 0);
+  const activeWards = summary.ward_distribution?.length || 0;
+  const avgSpeedLabel =
+    summary.avg_resolution_hours > 0
+      ? `${summary.avg_resolution_hours} hrs`
+      : "—";
 
   return (
     <>
       {/* ────── HERO ────── */}
       <section className="relative overflow-hidden">
-        {/* Decorative blobs */}
         <div className="pointer-events-none absolute -top-40 -right-40 h-[500px] w-[500px] rounded-full bg-swachh-accent/60 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-40 -left-40 h-[400px] w-[400px] rounded-full bg-swachh-accent/40 blur-3xl" />
 
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-24 sm:py-32 lg:py-40 text-center">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-20 pb-16 sm:pt-28 sm:pb-20 lg:pt-32 lg:pb-24 text-center">
           <motion.h1
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -148,6 +161,53 @@ export default function Landing() {
             >
               Admin Command Center
             </Link>
+          </motion.div>
+
+          {/* ────── 3-METRIC PUBLIC TRANSPARENCY BAR ────── */}
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.4 }}
+            className="mt-14 mx-auto max-w-4xl rounded-2xl bg-white/95 backdrop-blur-md border border-swachh-border shadow-md px-6 py-5"
+          >
+            <div className="flex items-center justify-center gap-2 text-[11px] font-bold uppercase tracking-wider text-swachh-primary mb-4">
+              <span className="h-2 w-2 rounded-full bg-swachh-primary animate-pulse" />
+              Live Municipal Accountability
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-swachh-border">
+              <div className="py-2 sm:py-0 sm:px-6 flex flex-col items-center">
+                <span className="text-xs font-medium text-swachh-body flex items-center gap-1.5">
+                  <BarChart3 className="h-3.5 w-3.5 text-swachh-primary" />
+                  Total Issues Reported
+                </span>
+                <span className="mt-1 text-2xl sm:text-3xl font-display font-extrabold text-swachh-heading">
+                  {totalCount.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="py-3 sm:py-0 sm:px-6 flex flex-col items-center">
+                <span className="text-xs font-medium text-swachh-body flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-swachh-primary" />
+                  Issues Resolved
+                </span>
+                <span className="mt-1 text-2xl sm:text-3xl font-display font-extrabold text-swachh-primary">
+                  {resolvedCount.toLocaleString()}
+                  <span className="ml-1.5 text-xs font-semibold text-swachh-body">
+                    ({summary.resolved_rate ?? 0}%)
+                  </span>
+                </span>
+              </div>
+
+              <div className="pt-3 sm:pt-0 sm:px-6 flex flex-col items-center">
+                <span className="text-xs font-medium text-swachh-body flex items-center gap-1.5">
+                  <Gauge className="h-3.5 w-3.5 text-swachh-primary" />
+                  Avg Resolution Speed
+                </span>
+                <span className="mt-1 text-2xl sm:text-3xl font-display font-extrabold text-swachh-heading">
+                  {avgSpeedLabel}
+                </span>
+              </div>
+            </div>
           </motion.div>
         </div>
       </section>
@@ -206,22 +266,22 @@ export default function Landing() {
             <StatCard
               icon={BarChart3}
               label="Total Issues Reported"
-              value={stats.total_issues}
+              value={summary.total_complaints}
             />
             <StatCard
               icon={ShieldCheck}
               label="Issues Resolved"
-              value={stats.resolved}
+              value={summary.resolved}
             />
             <StatCard
               icon={MapPin}
               label="Active Wards"
-              value={stats.active_wards}
+              value={activeWards}
             />
             <StatCard
               icon={Clock}
               label="Pending Issues"
-              value={stats.pending}
+              value={summary.pending}
             />
           </div>
         </div>

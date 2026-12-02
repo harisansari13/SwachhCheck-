@@ -3,14 +3,18 @@ import { AnimatePresence, motion } from "framer-motion";
 import imageCompression from "browser-image-compression";
 import {
   Activity,
+  AlertOctagon,
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Download,
   Filter,
+  Flame,
   Loader2,
   Lock,
   LogOut,
   MapPin,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -23,6 +27,7 @@ import {
 import {
   adminLogin,
   clearAuthToken,
+  exportComplaintsCsv,
   fetchAnalyticsSummary,
   fetchComplaints,
   getAuthToken,
@@ -34,6 +39,7 @@ import {
 import StatusBadge from "../components/StatusBadge";
 import BoundingBoxOverlay from "../components/BoundingBoxOverlay";
 import { AdminLiveMap } from "../components/CivicMap";
+import AnalyticsCharts from "../components/AnalyticsCharts";
 
 const SEVERITY_BADGE = {
   Low: "bg-[#DCFCE7] text-[#166534]",
@@ -43,7 +49,7 @@ const SEVERITY_BADGE = {
 
 function KPICard({ icon: Icon, label, value, badgeText, badgeClass }) {
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 shadow-sm hover:shadow-md transition-shadow">
+    <div className="bg-white rounded-2xl border border-[#E2E8F0] p-5 shadow-sm hover:shadow-md transition-shadow print-surface">
       <div className="flex items-center justify-between mb-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#DCFCE7]">
           <Icon className="h-5 w-5 text-[#15803D]" />
@@ -58,6 +64,26 @@ function KPICard({ icon: Icon, label, value, badgeText, badgeClass }) {
         {value}
       </p>
       <p className="text-xs font-medium text-[#475569] mt-1">{label}</p>
+    </div>
+  );
+}
+
+function PriorityBadges({ complaint }) {
+  const count = complaint.report_count ?? 1;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {count > 1 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900 whitespace-nowrap">
+          <Flame className="h-3 w-3 text-amber-600" />
+          {count}x Reported
+        </span>
+      )}
+      {complaint.is_sla_breached && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-800 whitespace-nowrap">
+          <AlertOctagon className="h-3 w-3 text-rose-600" />
+          SLA Overdue
+        </span>
+      )}
     </div>
   );
 }
@@ -217,7 +243,6 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
       });
       setAfterFile(compressed);
       setAfterPreview(URL.createObjectURL(compressed));
-      // Auto-advance status to Resolved when uploading cleanup proof
       setStatus("Resolved");
     } catch {
       setAfterFile(file);
@@ -254,7 +279,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="fixed inset-0 z-50 flex justify-end no-print">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -306,6 +331,7 @@ function ResolutionDrawer({ complaint, token, onClose, onUpdated }) {
                 <Users className="h-3.5 w-3.5 text-[#15803D]" />
                 {complaint.report_count ?? 1} report(s)
               </span>
+              <PriorityBadges complaint={complaint} />
             </div>
 
             {/* Citizen Photo + AI Bounding Boxes */}
@@ -498,11 +524,14 @@ export default function Admin() {
   const [complaints, setComplaints] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportError, setExportError] = useState(null);
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [wardFilter, setWardFilter] = useState("");
+  const [overdueOnly, setOverdueOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Selected complaint for slide-over drawer
@@ -527,7 +556,7 @@ export default function Admin() {
     setLoadingData(true);
     try {
       const [list, summary] = await Promise.all([
-        fetchComplaints(),
+        fetchComplaints(overdueOnly ? { overdue_only: true } : {}),
         fetchAnalyticsSummary(),
       ]);
       setComplaints(list);
@@ -537,7 +566,7 @@ export default function Admin() {
     } finally {
       setLoadingData(false);
     }
-  }, []);
+  }, [overdueOnly]);
 
   useEffect(() => {
     if (token && officer) {
@@ -558,6 +587,30 @@ export default function Admin() {
     fetchAnalyticsSummary().then(setAnalytics).catch(() => {});
   };
 
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
+    setExportError(null);
+    try {
+      await exportComplaintsCsv(
+        {
+          status: statusFilter,
+          category: categoryFilter,
+          ward: wardFilter,
+          overdue_only: overdueOnly,
+        },
+        token
+      );
+    } catch (err) {
+      setExportError(err.message || "CSV export failed");
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
+  const handlePrintPdf = () => {
+    window.print();
+  };
+
   const uniqueCategories = useMemo(
     () => [...new Set(complaints.map((c) => c.category).filter(Boolean))],
     [complaints]
@@ -574,13 +627,14 @@ export default function Admin() {
       if (statusFilter && c.status !== statusFilter) return false;
       if (categoryFilter && c.category !== categoryFilter) return false;
       if (wardFilter && c.ward !== wardFilter) return false;
+      if (overdueOnly && !c.is_sla_breached) return false;
       if (q) {
         const hay = `${c.tracking_id} ${c.category} ${c.address || ""} ${c.ward || ""} ${c.reporter_name || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [complaints, statusFilter, categoryFilter, wardFilter, searchQuery]);
+  }, [complaints, statusFilter, categoryFilter, wardFilter, overdueOnly, searchQuery]);
 
   if (checkingAuth) {
     return (
@@ -604,8 +658,36 @@ export default function Admin() {
   return (
     <section className="py-8 sm:py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+        {/* Printable Municipal Summary Header (only visible on print / PDF) */}
+        <div className="hidden print-only border-b-2 border-[#15803D] pb-4 mb-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-display font-extrabold text-[#143322]">
+                SwachhCheck — Municipal Civic Action Report
+              </h1>
+              <p className="text-xs text-[#475569] mt-1">
+                Generated by Officer: {officer} ·{" "}
+                {new Date().toLocaleString("en-IN", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </p>
+            </div>
+            <div className="text-right text-xs text-[#475569]">
+              <p>
+                Filters: {statusFilter || "All Statuses"} · {categoryFilter || "All Categories"} ·{" "}
+                {wardFilter || "All Wards"}
+                {overdueOnly ? " · SLA Overdue Only" : ""}
+              </p>
+              <p className="font-semibold text-[#143322] mt-0.5">
+                Showing {filteredComplaints.length} complaint(s)
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 no-print">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-[#DCFCE7] px-3 py-1 text-xs font-semibold text-[#15803D] mb-2">
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -615,7 +697,7 @@ export default function Admin() {
               Admin Command Center
             </h1>
             <p className="text-sm text-[#475569] mt-0.5">
-              Live civic damage GIS map, AI verification queue &amp; Before/After resolution workflow
+              Live civic damage GIS map, SLA escalation queue &amp; municipal analytics
             </p>
           </div>
 
@@ -653,8 +735,16 @@ export default function Admin() {
             icon={Clock}
             label="Pending Action"
             value={analytics?.pending ?? 0}
-            badgeText="Needs Dispatch"
-            badgeClass="bg-[#FEF3C7] text-[#92400E]"
+            badgeText={
+              analytics?.sla_breached_count
+                ? `${analytics.sla_breached_count} SLA Overdue`
+                : "Needs Dispatch"
+            }
+            badgeClass={
+              analytics?.sla_breached_count
+                ? "bg-rose-100 text-rose-800"
+                : "bg-[#FEF3C7] text-[#92400E]"
+            }
           />
           <KPICard
             icon={Wrench}
@@ -667,13 +757,25 @@ export default function Admin() {
             icon={CheckCircle2}
             label="Resolved Rate"
             value={`${analytics?.resolved_rate ?? 0}%`}
-            badgeText={`${analytics?.resolved ?? 0} Resolved`}
+            badgeText={
+              analytics?.avg_resolution_hours
+                ? `Avg ${analytics.avg_resolution_hours}h`
+                : `${analytics?.resolved ?? 0} Resolved`
+            }
             badgeClass="bg-[#DCFCE7] text-[#166534]"
           />
         </div>
 
+        {/* Visual Analytics Charts (Category Distribution & Ward Resolution Progress) */}
+        <AnalyticsCharts
+          categoryBreakdown={analytics?.category_breakdown || []}
+          wardResolutionBreakdown={analytics?.ward_resolution_breakdown || []}
+          activeCategoryFilter={categoryFilter}
+          onToggleCategory={(cat) => setCategoryFilter(cat)}
+        />
+
         {/* Interactive Live Map Card */}
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-5 sm:p-6 space-y-4">
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-5 sm:p-6 space-y-4 no-print">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-display font-bold text-[#143322] flex items-center gap-2">
@@ -708,83 +810,58 @@ export default function Admin() {
           />
         </div>
 
-        {/* Category & Ward Analytics Strips */}
-        {analytics && (analytics.category_breakdown?.length > 0 || analytics.ward_distribution?.length > 0) && (
-          <div className="grid gap-5 lg:grid-cols-2">
-            <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-5">
-              <h3 className="text-sm font-display font-bold text-[#143322] mb-3">
-                Category Breakdown
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {analytics.category_breakdown.map((item) => (
-                  <button
-                    key={item.category}
-                    type="button"
-                    onClick={() =>
-                      setCategoryFilter((prev) =>
-                        prev === item.category ? "" : item.category
-                      )
-                    }
-                    className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors cursor-pointer ${
-                      categoryFilter === item.category
-                        ? "bg-[#15803D] text-white border-[#15803D]"
-                        : "bg-[#F7F9F4] text-[#143322] border-[#E2E8F0] hover:bg-[#DCFCE7]"
-                    }`}
-                  >
-                    {item.category}: {item.count}
-                  </button>
-                ))}
+        {/* Filterable Complaint Queue Table + Export Toolbar */}
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden print-surface">
+          <div className="p-5 sm:p-6 border-b border-[#E2E8F0] space-y-4 no-print">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className="text-lg font-display font-bold text-[#143322] flex items-center gap-2">
+                <Filter className="h-5 w-5 text-[#15803D]" />
+                Complaint Queue ({filteredComplaints.length})
+              </h2>
+
+              {/* Municipal Export Toolbar */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  disabled={exportingCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white px-4 py-2 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {exportingCsv ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintPdf}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#DCFCE7] hover:border-[#15803D]/30 text-[#143322] px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5 text-[#15803D]" />
+                  Print / Save PDF Report
+                </button>
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm p-5">
-              <h3 className="text-sm font-display font-bold text-[#143322] mb-3">
-                Ward Distribution
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {analytics.ward_distribution.length > 0 ? (
-                  analytics.ward_distribution.map((item) => (
-                    <button
-                      key={item.ward}
-                      type="button"
-                      onClick={() =>
-                        setWardFilter((prev) => (prev === item.ward ? "" : item.ward))
-                      }
-                      className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors cursor-pointer ${
-                        wardFilter === item.ward
-                          ? "bg-[#15803D] text-white border-[#15803D]"
-                          : "bg-[#F7F9F4] text-[#143322] border-[#E2E8F0] hover:bg-[#DCFCE7]"
-                      }`}
-                    >
-                      {item.ward}: {item.count}
-                    </button>
-                  ))
-                ) : (
-                  <span className="text-xs text-[#475569]">No ward data recorded yet.</span>
-                )}
+            {exportError && (
+              <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-xs font-medium text-red-700">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                {exportError}
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Filterable Complaint Queue Table */}
-        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm overflow-hidden">
-          <div className="p-5 sm:p-6 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-4">
-            <h2 className="text-lg font-display font-bold text-[#143322] flex items-center gap-2">
-              <Filter className="h-5 w-5 text-[#15803D]" />
-              Complaint Queue ({filteredComplaints.length})
-            </h2>
+            )}
 
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Search */}
-              <div className="relative">
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
                 <Search className="h-3.5 w-3.5 text-[#475569] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search ID, address..."
-                  className="rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] pl-8 pr-3 py-2 text-xs text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F7F9F4] pl-8 pr-3 py-2 text-xs text-[#143322] focus:outline-none focus:ring-2 focus:ring-[#15803D]/30"
                 />
               </div>
 
@@ -825,6 +902,19 @@ export default function Admin() {
                   </option>
                 ))}
               </select>
+
+              <button
+                type="button"
+                onClick={() => setOverdueOnly((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  overdueOnly
+                    ? "bg-rose-600 text-white border-rose-600"
+                    : "bg-[#F7F9F4] text-[#475569] border-[#E2E8F0] hover:bg-rose-50 hover:text-rose-700"
+                }`}
+              >
+                <AlertOctagon className="h-3.5 w-3.5" />
+                SLA Overdue (&gt;48h)
+              </button>
             </div>
           </div>
 
@@ -835,11 +925,11 @@ export default function Admin() {
                   <th className="py-3.5 px-5">Tracking ID</th>
                   <th className="py-3.5 px-4">Issue</th>
                   <th className="py-3.5 px-4">Location / Ward</th>
-                  <th className="py-3.5 px-4">Severity</th>
+                  <th className="py-3.5 px-4">Severity &amp; Priority</th>
                   <th className="py-3.5 px-4">AI Conf.</th>
                   <th className="py-3.5 px-4">Reports</th>
                   <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-5 text-right">Action</th>
+                  <th className="py-3.5 px-5 text-right no-print">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0] text-sm">
@@ -862,7 +952,7 @@ export default function Admin() {
                             <img
                               src={resolveMediaUrl(c.image_url)}
                               alt={c.category}
-                              className="h-9 w-9 rounded-lg object-cover border border-[#E2E8F0] shrink-0"
+                              className="h-9 w-9 rounded-lg object-cover border border-[#E2E8F0] shrink-0 no-print"
                             />
                           )}
                           <div>
@@ -881,9 +971,12 @@ export default function Admin() {
                         {c.address || `${Number(c.latitude).toFixed(4)}, ${Number(c.longitude).toFixed(4)}`}
                       </td>
                       <td className="py-3.5 px-4">
-                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sevClass}`}>
-                          {c.severity || "Medium"}
-                        </span>
+                        <div className="flex flex-col gap-1 items-start">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${sevClass}`}>
+                            {c.severity || "Medium"}
+                          </span>
+                          <PriorityBadges complaint={c} />
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-xs font-semibold text-[#143322]">
                         {confPct}
@@ -894,7 +987,7 @@ export default function Admin() {
                       <td className="py-3.5 px-4">
                         <StatusBadge status={c.status} />
                       </td>
-                      <td className="py-3.5 px-5 text-right">
+                      <td className="py-3.5 px-5 text-right no-print">
                         <button
                           type="button"
                           onClick={(e) => {

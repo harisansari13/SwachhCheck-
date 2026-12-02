@@ -68,12 +68,45 @@ export async function submitComplaint(formData) {
 export async function fetchComplaints(filters = {}) {
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => {
-    if (v) params.append(k, v);
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      params.append(k, String(v));
+    }
   });
   const qs = params.toString();
   const res = await fetch(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`);
   if (!res.ok) throw new Error(`Fetch complaints failed (${res.status})`);
   return res.json();
+}
+
+export async function exportComplaintsCsv(filters = {}, token) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== "" && v !== false) {
+      params.append(k, String(v));
+    }
+  });
+  const qs = params.toString();
+  const res = await fetch(
+    `${API_BASE_URL}/api/complaints/export/csv${qs ? `?${qs}` : ""}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `CSV export failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "swachhcheck_municipal_report.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function trackComplaint(trackingId) {

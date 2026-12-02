@@ -53,6 +53,7 @@ class ComplaintResponse(BaseModel):
     status: str
     report_count: int
     civic_points: int
+    is_sla_breached: bool = False
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -90,6 +91,14 @@ class WardCount(BaseModel):
     count: int
 
 
+class WardResolutionProgress(BaseModel):
+    ward: str
+    pending: int
+    in_progress: int
+    resolved: int
+    total: int
+
+
 class AnalyticsSummaryResponse(BaseModel):
     total_complaints: int
     pending: int
@@ -98,8 +107,11 @@ class AnalyticsSummaryResponse(BaseModel):
     rejected: int
     resolved_rate: float
     high_severity: int
+    sla_breached_count: int = 0
+    avg_resolution_hours: float = 0.0
     category_breakdown: List[CategoryCount]
     ward_distribution: List[WardCount]
+    ward_resolution_breakdown: List[WardResolutionProgress] = []
 
 
 class TokenResponse(BaseModel):

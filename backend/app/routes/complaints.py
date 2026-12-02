@@ -1,12 +1,16 @@
 """
-Complaint CRUD, tracking, analytics, and Before/After resolution routes.
+Complaint CRUD, tracking, analytics, SLA escalation, and CSV export routes.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import csv
+import io
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status as http_status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -19,6 +23,7 @@ from app.schemas import (
     ComplaintResponse,
     StatsResponse,
     WardCount,
+    WardResolutionProgress,
 )
 from app.services import geo_service, storage_service, tracking_service
 from app.services.yolo_service import detect_waste
@@ -26,9 +31,57 @@ from app.services.yolo_service import detect_waste
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
 ALLOWED_STATUSES = {"Pending", "In Progress", "Resolved", "Rejected"}
+SLA_HOURS = 48
 
 
-# ── POST / — Create complaint ────────────────────────────────────────────────
+def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    """Normalize naive datetimes from DB/SQLite to UTC-aware."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _compute_is_sla_breached(complaint: Complaint, now: Optional[datetime] = None) -> bool:
+    """Return True if an unresolved complaint (Pending / In Progress) is older than 48 hours."""
+    if complaint.status in ("Resolved", "Rejected"):
+        return False
+    created = _ensure_utc(complaint.created_at)
+    if created is None:
+        return False
+    ref_now = now or datetime.now(timezone.utc)
+    return (ref_now - created) > timedelta(hours=SLA_HOURS)
+
+
+def _serialize_complaint(
+    complaint: Complaint,
+    now: Optional[datetime] = None,
+) -> ComplaintResponse:
+    """Serialize ORM Complaint to ComplaintResponse including computed SLA flag."""
+    resp = ComplaintResponse.model_validate(complaint)
+    resp.is_sla_breached = _compute_is_sla_breached(complaint, now=now)
+    return resp
+
+
+def _apply_complaint_filters(
+    db: Session,
+    status: Optional[str] = None,
+    category: Optional[str] = None,
+    ward: Optional[str] = None,
+) -> List[Complaint]:
+    """Query complaints ordered newest-first with optional status, category, and ward filters."""
+    query = db.query(Complaint)
+    if status:
+        query = query.filter(Complaint.status == status)
+    if category:
+        query = query.filter(Complaint.category == category)
+    if ward:
+        query = query.filter(Complaint.ward == ward)
+    return query.order_by(Complaint.created_at.desc()).all()
+
+
+# ── POST / — Create complaint with geo-duplicate clustering ──────────────────
 
 @router.post("/", response_model=ComplaintResponse, status_code=http_status.HTTP_201_CREATED)
 async def create_complaint(
@@ -43,8 +96,7 @@ async def create_complaint(
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
-    """Submit a new civic-damage complaint with an image."""
-
+    """Submit a new civic-damage complaint with AI analysis & 50m duplicate clustering."""
     image_bytes = await image.read()
 
     # ── AI analysis ───────────────────────────────────────────────────
@@ -54,27 +106,33 @@ async def create_complaint(
     ai_severity = detection.get("severity")
     bounding_boxes = detection.get("bounding_boxes")
 
-    # Use user-supplied category if provided; otherwise fall back to AI
     resolved_category = category or ai_category or "Uncategorized"
 
-    # ── Duplicate check ───────────────────────────────────────────────
-    existing_complaints: list[Complaint] = (
+    # ── Geo-duplicate detection within ~50 meters ─────────────────────
+    active_complaints: list[Complaint] = (
         db.query(Complaint)
-        .filter(Complaint.status != "Resolved", Complaint.status != "Rejected")
+        .filter(Complaint.status.in_(["Pending", "In Progress"]))
         .all()
     )
     duplicate = geo_service.find_nearby_duplicate(
-        latitude, longitude, resolved_category, existing_complaints, radius_meters=50.0,
+        latitude,
+        longitude,
+        resolved_category,
+        active_complaints,
+        radius_meters=50.0,
     )
 
     if duplicate is not None:
-        duplicate.report_count += 1  # type: ignore[operator]
-        severity_ladder = {"Low": "Medium", "Medium": "High", "High": "High"}
-        duplicate.severity = severity_ladder.get(duplicate.severity or "Medium", "High")
+        new_count = (duplicate.report_count or 1) + 1
+        duplicate.report_count = new_count
+        if new_count >= 3:
+            duplicate.severity = "High"
+        elif duplicate.severity == "Low":
+            duplicate.severity = "Medium"
         duplicate.updated_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(duplicate)
-        return duplicate
+        return _serialize_complaint(duplicate)
 
     # ── Upload image ──────────────────────────────────────────────────
     public_url = storage_service.upload_image(
@@ -107,27 +165,89 @@ async def create_complaint(
     db.add(complaint)
     db.commit()
     db.refresh(complaint)
-    return complaint
+    return _serialize_complaint(complaint)
 
 
-# ── GET / — List complaints ──────────────────────────────────────────────────
+# ── GET / — List complaints with SLA flag & overdue_only filter ──────────────
 
 @router.get("/", response_model=List[ComplaintResponse])
 def list_complaints(
     status: Optional[str] = Query(None),
     category: Optional[str] = Query(None),
     ward: Optional[str] = Query(None),
+    overdue_only: bool = Query(False),
     db: Session = Depends(get_db),
 ):
-    """List complaints with optional status, category, and ward filters."""
-    query = db.query(Complaint)
-    if status:
-        query = query.filter(Complaint.status == status)
-    if category:
-        query = query.filter(Complaint.category == category)
-    if ward:
-        query = query.filter(Complaint.ward == ward)
-    return query.order_by(Complaint.created_at.desc()).all()
+    """List complaints with optional status, category, ward, and SLA overdue filters."""
+    now = datetime.now(timezone.utc)
+    rows = _apply_complaint_filters(db, status=status, category=category, ward=ward)
+    serialized = [_serialize_complaint(c, now=now) for c in rows]
+    if overdue_only:
+        serialized = [item for item in serialized if item.is_sla_breached]
+    return serialized
+
+
+# ── GET /export/csv — Admin-protected CSV download ───────────────────────────
+
+@router.get("/export/csv")
+def export_complaints_csv(
+    status: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
+    ward: Optional[str] = Query(None),
+    overdue_only: bool = Query(False),
+    db: Session = Depends(get_db),
+    _admin: str = Depends(get_current_admin),
+):
+    """Admin-only: stream a downloadable CSV report of filtered municipal complaints."""
+    now = datetime.now(timezone.utc)
+    rows = _apply_complaint_filters(db, status=status, category=category, ward=ward)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Tracking ID",
+        "Category",
+        "Severity",
+        "Status",
+        "Ward",
+        "Address",
+        "Coordinates",
+        "Report Count",
+        "SLA Breached",
+        "Created Date",
+        "Resolved Date",
+    ])
+
+    for c in rows:
+        is_breached = _compute_is_sla_breached(c, now=now)
+        if overdue_only and not is_breached:
+            continue
+        created_str = c.created_at.strftime("%Y-%m-%d %H:%M UTC") if c.created_at else ""
+        resolved_str = (
+            c.updated_at.strftime("%Y-%m-%d %H:%M UTC")
+            if c.status == "Resolved" and c.updated_at
+            else ""
+        )
+        coords_str = f"{c.latitude:.6f}, {c.longitude:.6f}"
+        writer.writerow([
+            c.tracking_id,
+            c.category,
+            c.severity or "Medium",
+            c.status,
+            c.ward or "",
+            c.address or "",
+            coords_str,
+            c.report_count or 1,
+            "Yes" if is_breached else "No",
+            created_str,
+            resolved_str,
+        ])
+
+    output.seek(0)
+    headers = {
+        "Content-Disposition": 'attachment; filename="swachhcheck_municipal_report.csv"'
+    }
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers=headers)
 
 
 # ── GET /track/{tracking_id} — Track complaint ──────────────────────────────
@@ -143,7 +263,7 @@ def track_complaint(tracking_id: str, db: Session = Depends(get_db)):
             status_code=http_status.HTTP_404_NOT_FOUND,
             detail=f"No complaint found with tracking ID {tracking_id}",
         )
-    return complaint
+    return _serialize_complaint(complaint)
 
 
 # ── GET /stats — Aggregate statistics ────────────────────────────────────────
@@ -182,51 +302,85 @@ def get_stats(db: Session = Depends(get_db)):
 
 @router.get("/analytics/summary", response_model=AnalyticsSummaryResponse)
 def get_analytics_summary(db: Session = Depends(get_db)):
-    """Return detailed real-time counts, category breakdown, and ward distribution."""
-    total_complaints = db.query(func.count(Complaint.id)).scalar() or 0
+    """Return real-time counts, SLA metrics, avg resolution hours, and ward/category breakdowns."""
+    now = datetime.now(timezone.utc)
+    all_complaints: list[Complaint] = db.query(Complaint).all()
+    total_complaints = len(all_complaints)
 
-    status_rows = (
-        db.query(Complaint.status, func.count(Complaint.id))
-        .group_by(Complaint.status)
-        .all()
+    pending = 0
+    in_progress = 0
+    resolved = 0
+    rejected = 0
+    high_severity = 0
+    sla_breached_count = 0
+    resolution_durations: list[float] = []
+
+    category_counts: dict[str, int] = defaultdict(int)
+    ward_counts: dict[str, int] = defaultdict(int)
+    ward_status: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"pending": 0, "in_progress": 0, "resolved": 0, "total": 0}
     )
-    status_counts = {row[0]: row[1] for row in status_rows}
 
-    pending = status_counts.get("Pending", 0)
-    in_progress = status_counts.get("In Progress", 0)
-    resolved = status_counts.get("Resolved", 0)
-    rejected = status_counts.get("Rejected", 0)
+    for c in all_complaints:
+        if c.status == "Pending":
+            pending += 1
+        elif c.status == "In Progress":
+            in_progress += 1
+        elif c.status == "Resolved":
+            resolved += 1
+            created = _ensure_utc(c.created_at)
+            updated = _ensure_utc(c.updated_at)
+            if created and updated and updated >= created:
+                resolution_durations.append((updated - created).total_seconds() / 3600.0)
+        elif c.status == "Rejected":
+            rejected += 1
+
+        if c.severity == "High":
+            high_severity += 1
+
+        if _compute_is_sla_breached(c, now=now):
+            sla_breached_count += 1
+
+        cat_label = c.category or "Uncategorized"
+        category_counts[cat_label] += 1
+
+        if c.ward:
+            ward_counts[c.ward] += 1
+            ws = ward_status[c.ward]
+            ws["total"] += 1
+            if c.status == "Pending":
+                ws["pending"] += 1
+            elif c.status == "In Progress":
+                ws["in_progress"] += 1
+            elif c.status == "Resolved":
+                ws["resolved"] += 1
+
     resolved_rate = (
         round((resolved / total_complaints) * 100, 1) if total_complaints > 0 else 0.0
     )
-
-    high_severity = (
-        db.query(func.count(Complaint.id))
-        .filter(Complaint.severity == "High")
-        .scalar()
-        or 0
+    avg_resolution_hours = (
+        round(sum(resolution_durations) / len(resolution_durations), 1)
+        if resolution_durations
+        else 0.0
     )
 
-    category_rows = (
-        db.query(Complaint.category, func.count(Complaint.id))
-        .group_by(Complaint.category)
-        .order_by(func.count(Complaint.id).desc())
-        .all()
-    )
     category_breakdown = [
-        CategoryCount(category=row[0] or "Uncategorized", count=row[1])
-        for row in category_rows
+        CategoryCount(category=cat, count=cnt)
+        for cat, cnt in sorted(category_counts.items(), key=lambda x: x[1], reverse=True)
     ]
-
-    ward_rows = (
-        db.query(Complaint.ward, func.count(Complaint.id))
-        .filter(Complaint.ward.isnot(None), Complaint.ward != "")
-        .group_by(Complaint.ward)
-        .order_by(func.count(Complaint.id).desc())
-        .all()
-    )
     ward_distribution = [
-        WardCount(ward=row[0], count=row[1]) for row in ward_rows
+        WardCount(ward=w, count=cnt)
+        for w, cnt in sorted(ward_counts.items(), key=lambda x: x[1], reverse=True)
+    ]
+    ward_resolution_breakdown = [
+        WardResolutionProgress(
+            ward=w,
+            pending=vals["pending"],
+            in_progress=vals["in_progress"],
+            resolved=vals["resolved"],
+            total=vals["total"],
+        )
+        for w, vals in sorted(ward_status.items(), key=lambda x: x[1]["total"], reverse=True)
     ]
 
     return AnalyticsSummaryResponse(
@@ -237,8 +391,11 @@ def get_analytics_summary(db: Session = Depends(get_db)):
         rejected=rejected,
         resolved_rate=resolved_rate,
         high_severity=high_severity,
+        sla_breached_count=sla_breached_count,
+        avg_resolution_hours=avg_resolution_hours,
         category_breakdown=category_breakdown,
         ward_distribution=ward_distribution,
+        ward_resolution_breakdown=ward_resolution_breakdown,
     )
 
 
@@ -283,4 +440,4 @@ async def update_complaint_status(
     complaint.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(complaint)
-    return complaint
+    return _serialize_complaint(complaint)
