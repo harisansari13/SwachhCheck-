@@ -1,34 +1,95 @@
 """
-Pydantic v2 request / response schemas.
+Pydantic v2 request / response schemas with strict bounds, whitelists, and XSS sanitization.
 """
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.security import sanitize_text
+
+ALLOWED_CATEGORIES = {
+    "Pothole",
+    "Garbage",
+    "Road Crack",
+    "Streetlight",
+    "Street Light",
+    "Broken Drain",
+    "Water Logging",
+    "Other",
+}
+
+ALLOWED_STATUSES = {"Pending", "In Progress", "Resolved", "Rejected"}
 
 
 # ── Request schemas ───────────────────────────────────────────────────────────
 
 class ComplaintCreate(BaseModel):
-    reporter_name: str
-    reporter_phone: Optional[str] = None
-    latitude: float
-    longitude: float
-    address: Optional[str] = None
-    ward: Optional[str] = None
-    category: Optional[str] = None  # AI fills it if absent
-    landmark_notes: Optional[str] = None
+    reporter_name: str = Field(..., min_length=1, max_length=100)
+    reporter_phone: Optional[str] = Field(None, max_length=15)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    address: Optional[str] = Field(None, max_length=500)
+    ward: Optional[str] = Field(None, max_length=50)
+    category: Optional[str] = Field(None, max_length=50)
+    landmark_notes: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("reporter_name")
+    @classmethod
+    def clean_reporter_name(cls, v: str) -> str:
+        cleaned = sanitize_text(v, max_length=100)
+        if not cleaned:
+            raise ValueError("Reporter name is required.")
+        return cleaned
+
+    @field_validator("reporter_phone")
+    @classmethod
+    def clean_phone(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=15)
+
+    @field_validator("address")
+    @classmethod
+    def clean_address(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=500)
+
+    @field_validator("ward")
+    @classmethod
+    def clean_ward(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=50)
+
+    @field_validator("landmark_notes")
+    @classmethod
+    def clean_notes(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=500)
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: Optional[str]) -> Optional[str]:
+        cleaned = sanitize_text(v, max_length=50)
+        if cleaned is None:
+            return None
+        if cleaned not in ALLOWED_CATEGORIES:
+            raise ValueError(
+                f"Invalid category '{cleaned}'. Allowed: {', '.join(sorted(ALLOWED_CATEGORIES))}"
+            )
+        return cleaned
 
 
 class ComplaintStatusUpdate(BaseModel):
     status: str = Field(..., pattern=r"^(Pending|In Progress|Resolved|Rejected)$")
+    admin_notes: Optional[str] = Field(None, max_length=500)
+
+    @field_validator("admin_notes")
+    @classmethod
+    def clean_admin_notes(cls, v: Optional[str]) -> Optional[str]:
+        return sanitize_text(v, max_length=500)
 
 
 class AdminLoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=1, max_length=200)
 
 
 # ── Response schemas ──────────────────────────────────────────────────────────

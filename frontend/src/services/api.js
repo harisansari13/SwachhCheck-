@@ -150,7 +150,11 @@ export async function fetchComplaints(filters = {}) {
     }
   });
   const qs = params.toString();
-  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`);
+  const token = getAuthToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetchWithRetry(`${API_BASE_URL}/api/complaints/${qs ? `?${qs}` : ""}`, {
+    headers,
+  });
   if (!res.ok) throw new Error(await parseErrorMessage(res, "Could not load complaints"));
   return res.json();
 }

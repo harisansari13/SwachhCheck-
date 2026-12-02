@@ -1,24 +1,27 @@
 """
-AI analysis preview endpoint — no database interaction.
+AI analysis preview endpoint — rate-limited, binary-validated, EXIF-stripped.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 
+from app.core.security import rate_limit_ai_analysis
 from app.schemas import AIAnalyzeResponse
 from app.services.yolo_service import detect_waste
+from app.utils.file_security import read_and_sanitize_image
 
 router = APIRouter(prefix="/ai", tags=["AI"])
 
 
-@router.post("/analyze", response_model=AIAnalyzeResponse)
+@router.post(
+    "/analyze",
+    response_model=AIAnalyzeResponse,
+    dependencies=[Depends(rate_limit_ai_analysis)],
+)
 async def analyze_image(image: UploadFile = File(...)):
-    """Run YOLO detection on the uploaded image and return the results.
-
-    This is a stateless preview — nothing is saved to the database.
-    """
-    image_bytes = await image.read()
-    result = detect_waste(image_bytes)
+    """Validate uploaded image bytes, strip EXIF, and run YOLOv8 + ground-plane detection."""
+    clean_bytes, _safe_name, _safe_mime = await read_and_sanitize_image(image)
+    result = detect_waste(clean_bytes)
     return AIAnalyzeResponse(
         detected=result["detected"],
         category=result.get("category"),

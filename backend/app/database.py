@@ -1,5 +1,5 @@
 """
-Database configuration and session management.
+Database configuration, hardened connection pool, and session management.
 """
 import os
 
@@ -17,7 +17,21 @@ if DATABASE_URL.startswith("postgres://"):
 elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+if DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        pool_pre_ping=True,
+    )
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=10,
+    )
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -32,8 +46,7 @@ def get_db():
 
 
 def init_db() -> None:
-    """Create all tables defined in the ORM metadata and ensure Phase 2 columns exist."""
-    # Import models so they are registered on Base.metadata before create_all
+    """Create all tables defined in the ORM metadata and ensure required columns exist."""
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

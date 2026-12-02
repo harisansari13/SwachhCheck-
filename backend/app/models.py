@@ -1,5 +1,5 @@
 """
-SQLAlchemy ORM models.
+SQLAlchemy ORM models (Complaint + Tamper-Evident AuditLog).
 """
 from datetime import datetime, timezone
 
@@ -49,3 +49,26 @@ class Complaint(Base):
 
     def __repr__(self) -> str:
         return f"<Complaint {self.tracking_id} – {self.category} ({self.status})>"
+
+
+class AuditLog(Base):
+    """Append-only municipal audit trail for complaint lifecycle events."""
+
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    complaint_id = Column(Integer, nullable=True, index=True)
+    tracking_id = Column(String(30), nullable=True, index=True)
+    action = Column(String(40), nullable=False)
+    actor = Column(String(100), nullable=False)
+    old_status = Column(String(30), nullable=True)
+    new_status = Column(String(30), nullable=True)
+    details = Column(Text, nullable=True)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    def __repr__(self) -> str:
+        return f"<AuditLog {self.action} {self.tracking_id} by {self.actor}>"

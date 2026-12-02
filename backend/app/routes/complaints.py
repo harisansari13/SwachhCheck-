@@ -1,5 +1,5 @@
 """
-Complaint CRUD, tracking, analytics, SLA escalation, and CSV export routes.
+Hardened Complaint CRUD, tracking, analytics, audit logging, and CSV export routes.
 """
 from __future__ import annotations
 
@@ -11,16 +11,26 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status as http_status
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.security import (
+    get_current_admin,
+    get_optional_admin,
+    mask_phone,
+    rate_limit_complaint_submission,
+    sanitize_csv_cell,
+    sanitize_text,
+)
 from app.database import get_db
-from app.models import Complaint
-from app.routes.auth import get_current_admin
+from app.models import AuditLog, Complaint
 from app.schemas import (
     AnalyticsSummaryResponse,
     CategoryCount,
+    ComplaintCreate,
     ComplaintResponse,
+    ComplaintStatusUpdate,
     DemoSeedResponse,
     StatsResponse,
     WardCount,
@@ -28,10 +38,10 @@ from app.schemas import (
 )
 from app.services import geo_service, storage_service, tracking_service
 from app.services.yolo_service import detect_waste
+from app.utils.file_security import read_and_sanitize_image
 
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
-ALLOWED_STATUSES = {"Pending", "In Progress", "Resolved", "Rejected"}
 SLA_HOURS = 48
 
 
@@ -58,11 +68,39 @@ def _compute_is_sla_breached(complaint: Complaint, now: Optional[datetime] = Non
 def _serialize_complaint(
     complaint: Complaint,
     now: Optional[datetime] = None,
+    mask_pii: bool = False,
 ) -> ComplaintResponse:
-    """Serialize ORM Complaint to ComplaintResponse including computed SLA flag."""
+    """Serialize ORM Complaint to ComplaintResponse with SLA flag and optional PII masking."""
     resp = ComplaintResponse.model_validate(complaint)
     resp.is_sla_breached = _compute_is_sla_breached(complaint, now=now)
+    if mask_pii:
+        resp.reporter_phone = mask_phone(resp.reporter_phone)
     return resp
+
+
+def _record_audit(
+    db: Session,
+    *,
+    complaint_id: Optional[int],
+    tracking_id: Optional[str],
+    action: str,
+    actor: str,
+    old_status: Optional[str] = None,
+    new_status: Optional[str] = None,
+    details: Optional[str] = None,
+) -> None:
+    """Append an entry to the tamper-evident audit_logs table."""
+    db.add(
+        AuditLog(
+            complaint_id=complaint_id,
+            tracking_id=tracking_id,
+            action=action,
+            actor=actor,
+            old_status=old_status,
+            new_status=new_status,
+            details=sanitize_text(details, max_length=500),
+        )
+    )
 
 
 def _apply_complaint_filters(
@@ -71,20 +109,28 @@ def _apply_complaint_filters(
     category: Optional[str] = None,
     ward: Optional[str] = None,
 ) -> List[Complaint]:
-    """Query complaints ordered newest-first with optional status, category, and ward filters."""
+    """Query complaints ordered newest-first with sanitized optional filters."""
     query = db.query(Complaint)
-    if status:
-        query = query.filter(Complaint.status == status)
-    if category:
-        query = query.filter(Complaint.category == category)
-    if ward:
-        query = query.filter(Complaint.ward == ward)
+    s_status = sanitize_text(status, max_length=30)
+    s_cat = sanitize_text(category, max_length=50)
+    s_ward = sanitize_text(ward, max_length=50)
+    if s_status:
+        query = query.filter(Complaint.status == s_status)
+    if s_cat:
+        query = query.filter(Complaint.category == s_cat)
+    if s_ward:
+        query = query.filter(Complaint.ward == s_ward)
     return query.order_by(Complaint.created_at.desc()).all()
 
 
-# ── POST / — Create complaint with geo-duplicate clustering ──────────────────
+# ── POST / — Create complaint with strict validation, EXIF strip & audit ────
 
-@router.post("/", response_model=ComplaintResponse, status_code=http_status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    response_model=ComplaintResponse,
+    status_code=http_status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_complaint_submission)],
+)
 async def create_complaint(
     reporter_name: str = Form(...),
     latitude: float = Form(...),
@@ -97,17 +143,34 @@ async def create_complaint(
     image: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
-    """Submit a new civic-damage complaint with AI analysis & 50m duplicate clustering."""
-    image_bytes = await image.read()
+    """Submit a civic-damage complaint with binary validation, XSS sanitization & 50m dedup."""
+    try:
+        validated = ComplaintCreate(
+            reporter_name=reporter_name,
+            reporter_phone=reporter_phone,
+            latitude=latitude,
+            longitude=longitude,
+            address=address,
+            ward=ward,
+            category=category,
+            landmark_notes=landmark_notes,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=exc.errors()[0].get("msg", "Invalid complaint input."),
+        ) from exc
+
+    clean_bytes, safe_filename, safe_mime = await read_and_sanitize_image(image)
 
     # ── AI analysis ───────────────────────────────────────────────────
-    detection = detect_waste(image_bytes)
+    detection = detect_waste(clean_bytes)
     ai_category = detection.get("category")
     ai_confidence = detection.get("confidence")
     ai_severity = detection.get("severity")
     bounding_boxes = detection.get("bounding_boxes")
 
-    resolved_category = category or ai_category or "Uncategorized"
+    resolved_category = validated.category or ai_category or "Other"
 
     # ── Geo-duplicate detection within ~50 meters ─────────────────────
     active_complaints: list[Complaint] = (
@@ -116,14 +179,15 @@ async def create_complaint(
         .all()
     )
     duplicate = geo_service.find_nearby_duplicate(
-        latitude,
-        longitude,
+        validated.latitude,
+        validated.longitude,
         resolved_category,
         active_complaints,
         radius_meters=50.0,
     )
 
     if duplicate is not None:
+        old_sev = duplicate.severity
         new_count = (duplicate.report_count or 1) + 1
         duplicate.report_count = new_count
         if new_count >= 3:
@@ -131,45 +195,68 @@ async def create_complaint(
         elif duplicate.severity == "Low":
             duplicate.severity = "Medium"
         duplicate.updated_at = datetime.now(timezone.utc)
+
+        _record_audit(
+            db,
+            complaint_id=duplicate.id,
+            tracking_id=duplicate.tracking_id,
+            action="DUPLICATE_MERGED",
+            actor="citizen",
+            old_status=duplicate.status,
+            new_status=duplicate.status,
+            details=f"Report count incremented to {new_count}; severity {old_sev} -> {duplicate.severity}",
+        )
         db.commit()
         db.refresh(duplicate)
-        return _serialize_complaint(duplicate)
+        return _serialize_complaint(duplicate, mask_pii=True)
 
-    # ── Upload image ──────────────────────────────────────────────────
+    # ── Upload EXIF-stripped image ────────────────────────────────────
     public_url = storage_service.upload_image(
-        image_bytes,
-        image.filename or "image.jpg",
-        image.content_type or "image/jpeg",
+        clean_bytes,
+        safe_filename,
+        safe_mime,
     )
 
-    # ── Create record ─────────────────────────────────────────────────
+    # ── Create record + AuditLog ──────────────────────────────────────
     tid = tracking_service.generate_tracking_id(db)
 
     complaint = Complaint(
         tracking_id=tid,
-        reporter_name=reporter_name,
-        reporter_phone=reporter_phone,
+        reporter_name=validated.reporter_name,
+        reporter_phone=validated.reporter_phone,
         category=resolved_category,
         confidence=ai_confidence,
         severity=ai_severity or "Medium",
         bounding_boxes=bounding_boxes,
-        latitude=latitude,
-        longitude=longitude,
-        address=address,
-        ward=ward,
-        landmark_notes=landmark_notes,
+        latitude=validated.latitude,
+        longitude=validated.longitude,
+        address=validated.address,
+        ward=validated.ward,
+        landmark_notes=validated.landmark_notes,
         image_url=public_url,
         status="Pending",
         report_count=1,
         civic_points=50,
     )
     db.add(complaint)
+    db.flush()
+
+    _record_audit(
+        db,
+        complaint_id=complaint.id,
+        tracking_id=complaint.tracking_id,
+        action="CREATED",
+        actor="citizen",
+        old_status=None,
+        new_status="Pending",
+        details=f"Category={resolved_category}, Ward={validated.ward or 'N/A'}",
+    )
     db.commit()
     db.refresh(complaint)
-    return _serialize_complaint(complaint)
+    return _serialize_complaint(complaint, mask_pii=True)
 
 
-# ── GET / — List complaints with SLA flag & overdue_only filter ──────────────
+# ── GET / — List complaints (unmasked only for authenticated Admin JWT) ──────
 
 @router.get("/", response_model=List[ComplaintResponse])
 def list_complaints(
@@ -178,17 +265,19 @@ def list_complaints(
     ward: Optional[str] = Query(None),
     overdue_only: bool = Query(False),
     db: Session = Depends(get_db),
+    admin_user: Optional[str] = Depends(get_optional_admin),
 ):
-    """List complaints with optional status, category, ward, and SLA overdue filters."""
+    """List complaints. Full PII is returned only to authenticated Admin JWT requests."""
     now = datetime.now(timezone.utc)
     rows = _apply_complaint_filters(db, status=status, category=category, ward=ward)
-    serialized = [_serialize_complaint(c, now=now) for c in rows]
+    mask_pii = admin_user is None
+    serialized = [_serialize_complaint(c, now=now, mask_pii=mask_pii) for c in rows]
     if overdue_only:
         serialized = [item for item in serialized if item.is_sla_breached]
     return serialized
 
 
-# ── GET /export/csv — Admin-protected CSV download ───────────────────────────
+# ── GET /export/csv — Admin-protected CSV download with formula-injection guard
 
 @router.get("/export/csv")
 def export_complaints_csv(
@@ -199,7 +288,7 @@ def export_complaints_csv(
     db: Session = Depends(get_db),
     _admin: str = Depends(get_current_admin),
 ):
-    """Admin-only: stream a downloadable CSV report of filtered municipal complaints."""
+    """Admin-only: stream a formula-safe downloadable CSV report of filtered complaints."""
     now = datetime.now(timezone.utc)
     rows = _apply_complaint_filters(db, status=status, category=category, ward=ward)
 
@@ -231,18 +320,18 @@ def export_complaints_csv(
             else ""
         )
         writer.writerow([
-            c.tracking_id,
-            c.category,
-            c.severity or "Medium",
-            c.status,
-            c.ward or "",
-            c.address or "",
-            f"{c.latitude:.6f}",
-            f"{c.longitude:.6f}",
-            c.report_count or 1,
-            "Yes" if is_breached else "No",
-            created_str,
-            resolved_str,
+            sanitize_csv_cell(c.tracking_id),
+            sanitize_csv_cell(c.category),
+            sanitize_csv_cell(c.severity or "Medium"),
+            sanitize_csv_cell(c.status),
+            sanitize_csv_cell(c.ward or ""),
+            sanitize_csv_cell(c.address or ""),
+            sanitize_csv_cell(f"{c.latitude:.6f}"),
+            sanitize_csv_cell(f"{c.longitude:.6f}"),
+            sanitize_csv_cell(c.report_count or 1),
+            sanitize_csv_cell("Yes" if is_breached else "No"),
+            sanitize_csv_cell(created_str),
+            sanitize_csv_cell(resolved_str),
         ])
 
     output.seek(0)
@@ -252,20 +341,26 @@ def export_complaints_csv(
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers=headers)
 
 
-# ── GET /track/{tracking_id} — Track complaint ──────────────────────────────
+# ── GET /track/{tracking_id} — Public complaint tracking (PII masked) ────────
 
 @router.get("/track/{tracking_id}", response_model=ComplaintResponse)
 def track_complaint(tracking_id: str, db: Session = Depends(get_db)):
-    """Look up a complaint by its tracking ID."""
+    """Public tracking lookup by tracking ID — always masks reporter_phone."""
+    clean_tid = sanitize_text(tracking_id, max_length=30)
+    if not clean_tid:
+        raise HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            detail="Invalid tracking ID.",
+        )
     complaint = (
-        db.query(Complaint).filter(Complaint.tracking_id == tracking_id).first()
+        db.query(Complaint).filter(Complaint.tracking_id == clean_tid).first()
     )
     if complaint is None:
         raise HTTPException(
             status_code=http_status.HTTP_404_NOT_FOUND,
-            detail=f"No complaint found with tracking ID {tracking_id}",
+            detail=f"No complaint found with tracking ID {clean_tid}",
         )
-    return _serialize_complaint(complaint)
+    return _serialize_complaint(complaint, mask_pii=True)
 
 
 # ── GET /stats — Aggregate statistics ────────────────────────────────────────
@@ -343,7 +438,7 @@ def get_analytics_summary(db: Session = Depends(get_db)):
         if _compute_is_sla_breached(c, now=now):
             sla_breached_count += 1
 
-        cat_label = c.category or "Uncategorized"
+        cat_label = c.category or "Other"
         category_counts[cat_label] += 1
 
         if c.ward:
@@ -413,7 +508,7 @@ def get_analytics_summary(db: Session = Depends(get_db)):
 @router.post("/seed-demo", response_model=DemoSeedResponse)
 def seed_demo_complaints(
     db: Session = Depends(get_db),
-    _admin: str = Depends(get_current_admin),
+    admin_user: str = Depends(get_current_admin),
 ):
     """Admin-only: insert 6 realistic sample civic complaints idempotently for live demos."""
     now = datetime.now(timezone.utc)
@@ -545,7 +640,19 @@ def seed_demo_complaints(
         if rec["tracking_id"] in existing_ids:
             skipped += 1
             continue
-        db.add(Complaint(**rec))
+        c = Complaint(**rec)
+        db.add(c)
+        db.flush()
+        _record_audit(
+            db,
+            complaint_id=c.id,
+            tracking_id=c.tracking_id,
+            action="DEMO_SEEDED",
+            actor=admin_user,
+            old_status=None,
+            new_status=c.status,
+            details=f"Seeded demo {c.category} in {c.ward}",
+        )
         inserted += 1
 
     if inserted > 0:
@@ -558,7 +665,7 @@ def seed_demo_complaints(
     )
 
 
-# ── PATCH /{complaint_id}/status — Admin status + Before/After upload ────────
+# ── PATCH /{complaint_id}/status — Admin status + EXIF-stripped After photo ──
 
 @router.patch("/{complaint_id}/status", response_model=ComplaintResponse)
 async def update_complaint_status(
@@ -567,14 +674,16 @@ async def update_complaint_status(
     admin_notes: Optional[str] = Form(None),
     after_image: Optional[UploadFile] = File(None),
     db: Session = Depends(get_db),
-    _admin: str = Depends(get_current_admin),
+    admin_user: str = Depends(get_current_admin),
 ):
-    """Admin-only: update complaint status, admin notes, and optional resolution proof photo."""
-    if status not in ALLOWED_STATUSES:
+    """Admin-only: update complaint status, sanitized admin notes, and optional cleanup proof."""
+    try:
+        validated = ComplaintStatusUpdate(status=status, admin_notes=admin_notes)
+    except ValidationError as exc:
         raise HTTPException(
             status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid status '{status}'. Allowed: {', '.join(sorted(ALLOWED_STATUSES))}",
-        )
+            detail=exc.errors()[0].get("msg", "Invalid status update payload."),
+        ) from exc
 
     complaint = db.query(Complaint).filter(Complaint.id == complaint_id).first()
     if complaint is None:
@@ -583,20 +692,34 @@ async def update_complaint_status(
             detail="Complaint not found",
         )
 
-    complaint.status = status
+    old_status = complaint.status
+    complaint.status = validated.status
     if admin_notes is not None:
-        complaint.admin_notes = admin_notes
+        complaint.admin_notes = validated.admin_notes
 
+    after_uploaded = False
     if after_image is not None and after_image.filename:
-        after_bytes = await after_image.read()
-        if after_bytes:
-            complaint.after_image_url = storage_service.upload_image(
-                after_bytes,
-                after_image.filename,
-                after_image.content_type or "image/jpeg",
-            )
+        clean_bytes, safe_name, safe_mime = await read_and_sanitize_image(after_image)
+        complaint.after_image_url = storage_service.upload_image(
+            clean_bytes,
+            safe_name,
+            safe_mime,
+        )
+        after_uploaded = True
 
     complaint.updated_at = datetime.now(timezone.utc)
+
+    _record_audit(
+        db,
+        complaint_id=complaint.id,
+        tracking_id=complaint.tracking_id,
+        action="STATUS_UPDATED",
+        actor=admin_user,
+        old_status=old_status,
+        new_status=validated.status,
+        details=f"after_image_uploaded={after_uploaded}",
+    )
+
     db.commit()
     db.refresh(complaint)
-    return _serialize_complaint(complaint)
+    return _serialize_complaint(complaint, mask_pii=False)
