@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import uuid
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 
@@ -222,24 +223,7 @@ def verify_order_signature(
     return True
 
 
-def generate_tax_receipt_number(db: Session) -> str:
-    """Generate sequential official receipt number: SWC-TAX-{year}-{XXXX}."""
+def generate_tax_receipt_number(db: Optional[Session] = None) -> str:
+    """Generate a collision-safe official receipt number: SWC-TAX-{year}-{8-CHAR HEX}."""
     year = datetime.now(timezone.utc).year
-    prefix = f"SWC-TAX-{year}-"
-
-    last = (
-        db.query(TaxPayment.receipt_no)
-        .filter(TaxPayment.receipt_no.like(f"{prefix}%"))
-        .order_by(TaxPayment.id.desc())
-        .first()
-    )
-
-    if last and last[0]:
-        try:
-            seq = int(last[0].replace(prefix, "")) + 1
-        except ValueError:
-            seq = 1
-    else:
-        seq = 1
-
-    return f"{prefix}{seq:04d}"
+    return f"SWC-TAX-{year}-{uuid.uuid4().hex[:8].upper()}"

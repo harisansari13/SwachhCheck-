@@ -13,6 +13,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status as http_status
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -319,16 +320,38 @@ def verify_tax_payment(
         )
         return _build_receipt_response(existing_by_order, acc)
 
-    # 2. Fetch account (with row lock on PostgreSQL)
-    query = db.query(TaxAccount).filter(TaxAccount.property_id == body.property_id)
-    if db.bind and db.bind.dialect.name != "sqlite":
-        query = query.with_for_update()
-    account = query.first()
+    # 2. Acquire PostgreSQL row-level lock (SELECT ... FOR UPDATE) inside transaction
+    account = (
+        db.query(TaxAccount)
+        .filter(TaxAccount.property_id == body.property_id)
+        .with_for_update()
+        .first()
+    )
 
     if account is None:
         raise HTTPException(
             status_code=http_status.HTTP_404_NOT_FOUND,
             detail=f"Tax account {body.property_id} not found.",
+        )
+
+    if body.tax_type == "Ghar Patti" and account.ghar_patti_status == "Paid":
+        raise HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            detail=f"Ghar Patti for {account.property_id} is already Paid.",
+        )
+    if body.tax_type == "Nul Patti" and account.nul_patti_status == "Paid":
+        raise HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            detail=f"Nul Patti for {account.property_id} is already Paid.",
+        )
+    if (
+        body.tax_type == "Both"
+        and account.ghar_patti_status == "Paid"
+        and account.nul_patti_status == "Paid"
+    ):
+        raise HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            detail=f"Both Ghar Patti and Nul Patti for {account.property_id} are already Paid.",
         )
 
     base_amount, penalty_amount, total_amount = compute_tax_amounts(account, body.tax_type)
@@ -355,7 +378,7 @@ def verify_tax_payment(
             detail="Invalid payment signature. Verification failed.",
         )
 
-    # 4. Atomically update dues, insert TaxPayment + AuditLog
+    # 4. Atomically update dues, insert TaxPayment + AuditLog with collision-safe receipt ID
     if body.tax_type in ("Ghar Patti", "Both"):
         account.ghar_patti_due = 0.0
         account.ghar_patti_penalty = 0.0
@@ -368,7 +391,7 @@ def verify_tax_payment(
 
     account.updated_at = datetime.now(timezone.utc)
 
-    receipt_no = generate_tax_receipt_number(db)
+    receipt_no = f"SWC-TAX-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex[:8].upper()}"
     txn_id = (
         body.razorpay_payment_id
         or body.gateway_txn_id
@@ -392,21 +415,42 @@ def verify_tax_payment(
         payer_name=payer,
     )
     db.add(payment)
-    db.flush()
 
-    db.add(
-        AuditLog(
-            complaint_id=None,
-            tracking_id=receipt_no,
-            action="TAX_PAID",
-            actor=payer,
-            old_status="Pending",
-            new_status="Paid",
-            details=f"Property={account.property_id}, TaxType={body.tax_type}, Total=INR {total_amount:.2f}, Method={body.payment_method}",
+    try:
+        db.flush()
+        db.add(
+            AuditLog(
+                complaint_id=None,
+                tracking_id=receipt_no,
+                action="TAX_PAID",
+                actor=payer,
+                old_status="Pending",
+                new_status="Paid",
+                details=f"Property={account.property_id}, TaxType={body.tax_type}, Total=INR {total_amount:.2f}, Method={body.payment_method}",
+            )
         )
-    )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        # Handle concurrent identical Idempotency-Key / order_id race cleanly
+        if clean_idem:
+            winner = (
+                db.query(TaxPayment)
+                .filter(TaxPayment.idempotency_key == clean_idem)
+                .first()
+            )
+            if winner is not None:
+                return _build_receipt_response(winner, account)
+        winner_by_order = (
+            db.query(TaxPayment).filter(TaxPayment.order_id == body.order_id).first()
+        )
+        if winner_by_order is not None:
+            return _build_receipt_response(winner_by_order, account)
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail="Concurrent payment conflict detected. Please refresh and verify status.",
+        ) from exc
 
-    db.commit()
     db.refresh(payment)
     db.refresh(account)
 
