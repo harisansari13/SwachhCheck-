@@ -4,6 +4,18 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          "charts-vendor": ["recharts"],
+          "motion-vendor": ["framer-motion"],
+          "maps-vendor": ["@react-google-maps/api"],
+        },
+      },
+    },
+  },
   server: {
     allowedHosts: true,
     proxy: {

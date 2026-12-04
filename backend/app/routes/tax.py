@@ -243,7 +243,7 @@ def create_tax_order(
     razorpay_order_id: Optional[str] = None
     razorpay_key: Optional[str] = None
 
-    if RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET:
+    if RAZORPAY_KEY_ID.startswith(("rzp_test_", "rzp_live_")) and RAZORPAY_KEY_SECRET:
         try:
             import httpx
 
@@ -286,6 +286,36 @@ def create_tax_order(
 
 # ── POST /verify-payment — Idempotent Atomic Payment Settlement ──────────────
 
+def _find_existing_payment(
+    db: Session,
+    clean_idem: Optional[str],
+    order_id: str,
+) -> Optional[TaxPayment]:
+    """Look up an already-settled payment by Idempotency-Key or order_id."""
+    if clean_idem:
+        existing = (
+            db.query(TaxPayment).filter(TaxPayment.idempotency_key == clean_idem).first()
+        )
+        if existing is not None:
+            return existing
+    return db.query(TaxPayment).filter(TaxPayment.order_id == order_id).first()
+
+
+def _is_selected_tax_paid(account: TaxAccount, tax_type: str) -> Optional[str]:
+    """Return duplicate-payment message if the requested tax is already settled."""
+    if tax_type == "Ghar Patti" and account.ghar_patti_status == "Paid":
+        return f"Ghar Patti for {account.property_id} is already Paid."
+    if tax_type == "Nul Patti" and account.nul_patti_status == "Paid":
+        return f"Nul Patti for {account.property_id} is already Paid."
+    if (
+        tax_type == "Both"
+        and account.ghar_patti_status == "Paid"
+        and account.nul_patti_status == "Paid"
+    ):
+        return f"Both Ghar Patti and Nul Patti for {account.property_id} are already Paid."
+    return None
+
+
 @router.post("/verify-payment", response_model=TaxPaymentReceiptResponse)
 def verify_tax_payment(
     body: TaxVerifyPaymentRequest,
@@ -295,30 +325,15 @@ def verify_tax_payment(
     """Atomically verify signature & idempotency key, settle tax dues, and issue receipt."""
     clean_idem = sanitize_text(idempotency_key, max_length=80)
 
-    # 1. Idempotency replay check — return existing receipt immediately (no double-charge)
-    if clean_idem:
-        existing_payment = (
-            db.query(TaxPayment).filter(TaxPayment.idempotency_key == clean_idem).first()
-        )
-        if existing_payment is not None:
-            acc = (
-                db.query(TaxAccount)
-                .filter(TaxAccount.property_id == existing_payment.property_id)
-                .first()
-            )
-            return _build_receipt_response(existing_payment, acc)
-
-    # Also replay if exact order_id was already settled
-    existing_by_order = (
-        db.query(TaxPayment).filter(TaxPayment.order_id == body.order_id).first()
-    )
-    if existing_by_order is not None:
+    # 1. Fast-path idempotency replay check — return existing receipt immediately
+    existing_payment = _find_existing_payment(db, clean_idem, body.order_id)
+    if existing_payment is not None:
         acc = (
             db.query(TaxAccount)
-            .filter(TaxAccount.property_id == existing_by_order.property_id)
+            .filter(TaxAccount.property_id == existing_payment.property_id)
             .first()
         )
-        return _build_receipt_response(existing_by_order, acc)
+        return _build_receipt_response(existing_payment, acc)
 
     # 2. Acquire PostgreSQL row-level lock (SELECT ... FOR UPDATE) inside transaction
     account = (
@@ -334,30 +349,22 @@ def verify_tax_payment(
             detail=f"Tax account {body.property_id} not found.",
         )
 
-    if body.tax_type == "Ghar Patti" and account.ghar_patti_status == "Paid":
+    # Re-check idempotency under row lock in case an identical request committed while waiting
+    locked_existing = _find_existing_payment(db, clean_idem, body.order_id)
+    if locked_existing is not None:
+        return _build_receipt_response(locked_existing, account)
+
+    already_paid_msg = _is_selected_tax_paid(account, body.tax_type)
+    if already_paid_msg:
         raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail=f"Ghar Patti for {account.property_id} is already Paid.",
-        )
-    if body.tax_type == "Nul Patti" and account.nul_patti_status == "Paid":
-        raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail=f"Nul Patti for {account.property_id} is already Paid.",
-        )
-    if (
-        body.tax_type == "Both"
-        and account.ghar_patti_status == "Paid"
-        and account.nul_patti_status == "Paid"
-    ):
-        raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail=f"Both Ghar Patti and Nul Patti for {account.property_id} are already Paid.",
+            status_code=http_status.HTTP_409_CONFLICT,
+            detail=already_paid_msg,
         )
 
     base_amount, penalty_amount, total_amount = compute_tax_amounts(account, body.tax_type)
     if total_amount <= 0:
         raise HTTPException(
-            status_code=http_status.HTTP_400_BAD_REQUEST,
+            status_code=http_status.HTTP_409_CONFLICT,
             detail=f"{body.tax_type} for {account.property_id} is already paid.",
         )
 
